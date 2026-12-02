@@ -11,6 +11,8 @@ import { decodeDesignIdFromToken, readCachedDesignPageText, readDesignPageText }
 import type { DesignPageText } from "../../services/canva-sdk.mjs";
 import { clearOverwriteTarget, getOverwriteTarget } from "../../services/gateway-api.mjs";
 import type { OverwriteTarget } from "../../services/gateway-api.mjs";
+import { listDiscoveredExportTargets } from "../../services/pi-discovery.mjs";
+import type { DiscoveredExportTarget } from "../../services/pi-discovery.d.mts";
 import { listScreens, listViews } from "../../services/signage-api.mjs";
 import { decodePublishRef, encodePublishRef, targetById, validatePublishSettings } from "../publish-targets.mjs";
 import type { PublishSettingsData, SignageSettings } from "../publish-targets.mjs";
@@ -85,11 +87,19 @@ export function SettingsUi({ invocationContext, updatePublishSettings, registerO
   const [designId, setDesignId] = useState<string>(() => extractSelectionDesignId(invocationContext.outputType));
   const [overwriteTarget, setOverwriteTargetState] = useState<OverwriteTarget | null>(() => getOverwriteTarget());
   const [designPageText, setDesignPageText] = useState<DesignPageText | null>(() => readCachedDesignPageText());
+  const [discoveredTargets, setDiscoveredTargets] = useState<DiscoveredExportTarget[]>([]);
+
+  useEffect(() => {
+    void listDiscoveredExportTargets()
+      .then((list) => setDiscoveredTargets(list))
+      .catch(() => {});
+  }, []);
 
   const signageUrl = CONFIG.signageUrl;
-  const target = targetById(settings.targetId, { signageUrl });
+  const target = targetById(settings.targetId, { signageUrl, discoveredTargets });
   const isSignage = isSignageTarget(target);
   const isView = target?.kind === "signage-view";
+  const isPrint = target?.kind === "print" || target?.category === "print";
   const isGraphics = target?.id === "pigraphics-stream";
 
   const refreshAccount = useCallback(async () => {
@@ -188,7 +198,7 @@ export function SettingsUi({ invocationContext, updatePublishSettings, registerO
     }
   }, [settings.targetId, overwriteTarget, designId, settings.designId]);
 
-  const { validityState, errors } = validatePublishSettings(settings, { signageUrl });
+  const { validityState, errors } = validatePublishSettings(settings, { signageUrl, discoveredTargets });
   const effectiveValidity =
     (isSignage && account.state === "signed-out" && screenList.status === "error") ||
     (!isSignage && account.state === "no-access")
@@ -290,10 +300,15 @@ export function SettingsUi({ invocationContext, updatePublishSettings, registerO
                 defaultMessage: "Title shown in Sissi (1–200 characters), for example “Sunday service 15.11.”",
                 description: "Help text under the name field when signage is selected",
               })
-            : intl.formatMessage({
-                defaultMessage: "Shown in Pi Program, for example “Sunday service 15.11.”",
-                description: "Help text under the name field",
-              })
+            : isPrint
+              ? intl.formatMessage({
+                  defaultMessage: "Leaflet title shown in SiPSi (1–200 characters), for example “Kesäjuhla”",
+                  description: "Help text under the name field when SiPSi print is selected",
+                })
+              : intl.formatMessage({
+                  defaultMessage: "Shown in Pi Program, for example “Sunday service 15.11.”",
+                  description: "Help text under the name field",
+                })
         }
         value={settings.name ?? ""}
         error={showErrors && errors.includes("name")}
@@ -312,7 +327,9 @@ export function SettingsUi({ invocationContext, updatePublishSettings, registerO
                 ? (isView
                   ? intl.formatMessage({ defaultMessage: "Websites (Sissi)", description: "Badge naming the Sissi web-view target" })
                   : intl.formatMessage({ defaultMessage: "Info screens (Sissi)", description: "Badge naming the Sissi physical-screen target" }))
-                : intl.formatMessage({ defaultMessage: "Pi gateway", description: "Badge naming where the slides go" })
+                : isPrint
+                  ? intl.formatMessage({ defaultMessage: "Print (SiPSi)", description: "Badge naming the SiPSi print target" })
+                  : intl.formatMessage({ defaultMessage: "Pi gateway", description: "Badge naming where the slides go" })
             }
           />
         </Column>
@@ -393,6 +410,40 @@ export function SettingsUi({ invocationContext, updatePublishSettings, registerO
           onRetryScreens={() => void loadScreens()}
           onChange={updateSignage}
         />
+      ) : isPrint ? (
+        <Rows spacing="1.5u">
+          <FormField
+            label={intl.formatMessage({ defaultMessage: "Description", description: "Label of the optional SiPSi leaflet description" })}
+            labelMarker="optional"
+            description={intl.formatMessage({
+              defaultMessage: "Short description shown under the leaflet in SiPSi (up to 2000 characters).",
+              description: "Help text under the SiPSi description field",
+            })}
+            value={settings.print?.description ?? ""}
+            control={(props) => (
+              <TextInput
+                {...props}
+                onChange={(description) => update({ print: { ...settings.print, description } })}
+              />
+            )}
+          />
+          <Checkbox
+            label={intl.formatMessage({
+              defaultMessage: "Folded leaflet (double-sided, flip on short edge)",
+              description: "Toggle for folded A4-to-A5 leaflet printing in SiPSi",
+            })}
+            checked={Boolean(settings.print?.folded || settings.print?.sides === "two-sided-short-edge")}
+            onChange={(_, checked) =>
+              update({
+                print: {
+                  ...settings.print,
+                  folded: checked,
+                  sides: checked ? "two-sided-short-edge" : "one-sided",
+                },
+              })
+            }
+          />
+        </Rows>
       ) : (
         <Columns spacing="1u">
           <Column>
@@ -422,7 +473,7 @@ export function SettingsUi({ invocationContext, updatePublishSettings, registerO
 
       {target?.id === "piprogram" && <GoLiveFields value={settings.goLive} onChange={(goLive) => update({ goLive })} />}
 
-      {!isSignage && !settings.usage?.from && !settings.usage?.to && (
+      {!isSignage && !isPrint && !settings.usage?.from && !settings.usage?.to && (
         <Checkbox
           label={intl.formatMessage({ defaultMessage: "No date: this is a permanent asset that stays in church storage until it is deleted", description: "Confirmation shown when no use date is given" })}
           checked={settings.permanent === true}

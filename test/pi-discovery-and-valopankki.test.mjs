@@ -27,7 +27,8 @@ import {
   getCanvaBrandKitPalettes,
 } from "../src/services/canva-sdk.mjs";
 import { CONFIG } from "../src/config.mjs";
-import { targetById } from "../src/intents/publish-targets.mjs";
+import { targetById, validatePublishSettings } from "../src/intents/publish-targets.mjs";
+import { publishLeafletToSipsi } from "../src/services/sipsi-api.mjs";
 import {
   getOverwriteTarget,
   setOverwriteTarget,
@@ -741,4 +742,116 @@ test("getCanvaBrandKitPalettes returns brand palettes with solid hex colors", as
   assert.ok(palettes.length > 0);
   assert.ok(palettes[0].colors.length > 0);
   assert.ok(palettes[0].colors[0].hex.startsWith("#"));
+});
+
+test("listDiscoveredExportTargets and discoverAllServices discover SiPSi print service", async () => {
+  const mockDiscovery = {
+    services: [
+      {
+        id: "sipsi",
+        name: "Esitteiden itsetulostus (Sipsi)",
+        type: "print",
+        venue: "parish-wide",
+        endpoint_url: "https://kehitys.riihimaenseurakunta.fi/sipsi",
+        capabilities: ["print_leaflet", "export_target"],
+        auth: { type: "oidc", client_id: "sipsi" },
+        metadata: {
+          export_targets: [
+            {
+              id: "sipsi-leaflets",
+              name: "Esitteiden itsetulostus (Sipsi)",
+              category: "print",
+              formats: ["pdf_standard"],
+              document_size: "a4",
+              multi_page: false,
+              ingest: { path: "/api/v1/leaflets", method: "POST" },
+            },
+          ],
+        },
+      },
+    ],
+  };
+
+  const mockFetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => mockDiscovery,
+  });
+
+  const catalog = await discoverAllServices({
+    discoveryUrl: "https://tunnus.riihimaenseurakunta.fi",
+    fetch: mockFetch,
+  });
+  assert.equal(catalog.printServices.length, 1);
+  assert.equal(catalog.printServices[0].id, "sipsi");
+
+  const targets = await listDiscoveredExportTargets({
+    discoveryUrl: "https://tunnus.riihimaenseurakunta.fi",
+    fetch: mockFetch,
+  });
+  assert.equal(targets.length, 1);
+  assert.equal(targets[0].category, "print");
+  assert.deepEqual(targets[0].formats, ["pdf_standard"]);
+  assert.equal(targets[0].documentSize, "a4");
+  assert.equal(targets[0].ingestUrl, "https://kehitys.riihimaenseurakunta.fi/sipsi/api/v1/leaflets");
+
+  const resolved = targetById("sipsi-leaflets", { discoveredTargets: targets });
+  assert.ok(resolved);
+  assert.equal(resolved.kind, "print");
+  assert.equal(resolved.enabled, true);
+
+  const validCheck = validatePublishSettings(
+    { targetId: "sipsi-leaflets", name: "Kesäjuhla" },
+    { discoveredTargets: targets },
+  );
+  assert.equal(validCheck.validityState, "valid");
+});
+
+test("publishLeafletToSipsi creates leaflet metadata and uploads PDF", async () => {
+  const calls = [];
+  const pdfBytes = new TextEncoder().encode("%PDF-1.4 mock content");
+  const mockFetch = async (url, init) => {
+    calls.push({ url: String(url), method: init?.method || "GET", body: init?.body });
+    if (String(url).endsWith("/api/v1/leaflets") && init?.method === "POST") {
+      const parsed = JSON.parse(init.body);
+      assert.equal(parsed.sides, "two-sided-short-edge");
+      return {
+        ok: true,
+        status: 201,
+        json: async () => ({ id: "leaflet-123", title: "Kesäjuhla", sides: parsed.sides, hasPdf: false }),
+      };
+    }
+    if (String(url) === "https://export.canva.dev/brochure.pdf") {
+      return {
+        ok: true,
+        status: 200,
+        arrayBuffer: async () => pdfBytes.buffer,
+      };
+    }
+    if (String(url).endsWith("/api/v1/leaflets/leaflet-123/pdf") && init?.method === "PUT") {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ id: "leaflet-123", title: "Kesäjuhla", sides: "two-sided-short-edge", hasPdf: true, sizeBytes: pdfBytes.length }),
+      };
+    }
+    return { ok: false, status: 404 };
+  };
+
+  const res = await publishLeafletToSipsi({
+    baseUrl: "https://kehitys.riihimaenseurakunta.fi/sipsi/api/v1/leaflets",
+    title: "Kesäjuhla",
+    description: "Seurakunnan kesäjuhlaesite",
+    sides: "two-sided-short-edge",
+    pdfUrl: "https://export.canva.dev/brochure.pdf",
+    fetch: mockFetch,
+  });
+
+  assert.equal(res.leafletId, "leaflet-123");
+  assert.equal(res.leaflet.hasPdf, true);
+  assert.equal(calls.length, 3);
+  assert.equal(calls[0].method, "POST");
+  assert.equal(calls[1].method, "GET");
+  assert.equal(calls[2].method, "PUT");
+  assert.ok(calls[2].body instanceof FormData);
 });

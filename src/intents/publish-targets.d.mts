@@ -7,10 +7,11 @@ export type Target = {
   height: number;
   enabled: boolean;
   transparent?: boolean;
-  kind?: "signage" | "signage-view";
+  kind?: "signage" | "signage-view" | "print";
   label?: string;
   dynamicSize?: boolean;
   autoSize?: boolean;
+  documentSize?: "a4" | "a3" | "letter" | "legal" | string;
   category?: string;
   ingestUrl?: string;
   auth?: any;
@@ -31,6 +32,7 @@ export type PublishSettingsData = {
   signage?: SignageSettings;
   graphics?: { movement?: string };
   goLive?: GoLiveSettings;
+  print?: { description?: string; leafletId?: string; folded?: boolean; sides?: "one-sided" | "two-sided-long-edge" | "two-sided-short-edge" };
 };
 export type GoLiveSettings = { on: boolean; feed: string; piOutput: string; projector: string; ftb: boolean };
 export const TARGETS: Target[];

@@ -3,6 +3,8 @@ import { useIntl } from "react-intl";
 import { Alert, Box, FormField, Grid, ImageCard, NumberInput, Placeholder, Rows, Text } from "@canva/app-ui-kit";
 import type { OutputType, Preview, PreviewMedia, RenderPreviewUiRequest } from "@canva/intents/content";
 import { CONFIG } from "../../config.mjs";
+import { listDiscoveredExportTargets } from "../../services/pi-discovery.mjs";
+import type { DiscoveredExportTarget } from "../../services/pi-discovery.d.mts";
 import { listScreens, listViews } from "../../services/signage-api.mjs";
 import type { SignageScreen } from "../../services/signage-api.mjs";
 import { decodePublishRef, encodeSignageSettings, parseSignageSettings, targetById } from "../publish-targets.mjs";
@@ -32,11 +34,19 @@ export function PreviewUi({ invocationContext, registerOnPreviewChange }: Render
   });
   const [screens, setScreens] = useState<SignageScreen[]>([]);
   const [localSecondsByPage, setLocalSecondsByPage] = useState<Record<string, number> | null>(null);
+  const [discoveredTargets, setDiscoveredTargets] = useState<DiscoveredExportTarget[]>([]);
+
+  useEffect(() => {
+    void listDiscoveredExportTargets()
+      .then((list) => setDiscoveredTargets(list))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => registerOnPreviewChange((next) => setState(next)), [registerOnPreviewChange]);
 
-  const target = targetById(state.outputType?.id, { signageUrl: CONFIG.signageUrl });
+  const target = targetById(state.outputType?.id, { signageUrl: CONFIG.signageUrl, discoveredTargets });
   const isSignage = isSignageTarget(target);
+  const isPrint = target?.kind === "print" || target?.category === "print";
   const isView = target?.kind === "signage-view";
 
   useEffect(() => {
@@ -69,7 +79,7 @@ export function PreviewUi({ invocationContext, registerOnPreviewChange }: Render
 
   const signageWarnings = isSignage ? computeSignageWarnings(previews, selectedScreen) : null;
   const nonSignageMismatch =
-    !isSignage && target && !target.autoSize
+    !isSignage && !isPrint && target && !target.autoSize
       ? sized.filter((p) => Math.abs(p.widthPx * target.height - p.heightPx * target.width) > 0.01 * p.heightPx * target.width)
       : [];
 

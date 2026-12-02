@@ -95,14 +95,16 @@ export function targetById(id, options) {
     const dt = options.discoveredTargets.find((x) => x.targetId === id || x.id === id);
     if (dt) {
       const isSignage = dt.category === "signage";
+      const isPrint = dt.category === "print";
       return {
         id: dt.targetId || dt.id,
         displayName: dt.name,
         category: dt.category || "signage",
-        kind: isSignage ? "signage" : undefined,
+        kind: isSignage ? "signage" : isPrint ? "print" : undefined,
         orientation: dt.aspectRatio === "9:16" ? "portrait" : "landscape",
         width: dt.resolution?.width || 1920,
         height: dt.resolution?.height || 1080,
+        documentSize: dt.documentSize || "a4",
         enabled: true,
         dynamicSize: true,
         ingestUrl: dt.ingestUrl,
@@ -132,6 +134,13 @@ export function validatePublishSettings(settings, options) {
 
   if (target?.kind === "signage" || target?.kind === "signage-view") {
     errors.push(...validateSignageSettings(settings));
+    return {
+      validityState: errors.length === 0 ? "valid" : "invalid_missing_required_fields",
+      errors,
+    };
+  }
+
+  if (target?.kind === "print" || target?.category === "print") {
     return {
       validityState: errors.length === 0 ? "valid" : "invalid_missing_required_fields",
       errors,

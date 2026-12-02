@@ -62,6 +62,7 @@ export interface DiscoveredExportTarget {
     dpi?: number;
   };
   formats: string[];
+  documentSize?: "a4" | "a3" | "letter" | "legal" | string;
   multiPage: boolean;
   alphaChannel: boolean;
   ingestUrl: string;
@@ -106,6 +107,7 @@ export interface DiscoveryCatalog {
   valopankkiServices: DiscoveredService[];
   annoServices: DiscoveredService[];
   saarnavideoServices: DiscoveredService[];
+  printServices: DiscoveredService[];
   all: DiscoveredService[];
 }
 

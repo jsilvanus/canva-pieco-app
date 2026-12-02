@@ -389,6 +389,7 @@ export async function listDiscoveredExportTargets({
           aspectRatio: target.aspect_ratio || "16:9",
           resolution: target.resolution || { width: 1920, height: 1080 },
           formats: Array.isArray(target.formats) ? target.formats : ["png"],
+          documentSize: typeof target.document_size === "string" ? target.document_size : "a4",
           multiPage: Boolean(target.multi_page),
           alphaChannel: Boolean(target.alpha_channel),
           ingestUrl: resolveExportTargetIngestUrl(target, service),
@@ -435,6 +436,7 @@ export async function discoverAllServices({
     valopankkiServices: [],
     annoServices: [],
     saarnavideoServices: [],
+    printServices: [],
     all: [],
   };
 
@@ -499,6 +501,9 @@ export async function discoverAllServices({
       }
       if (type === "saarnavideo" || caps.includes("video_archive") || caps.includes("sermon_video")) {
         result.saarnavideoServices.push(service);
+      }
+      if (type === "print" || caps.includes("print_leaflet")) {
+        result.printServices.push(service);
       }
     }
   } catch {

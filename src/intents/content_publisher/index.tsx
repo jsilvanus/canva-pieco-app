@@ -12,6 +12,7 @@ import type {
 } from "@canva/intents/content";
 import { CONFIG } from "../../config.mjs";
 import { createGoLiveList, pushContent, waitForTask, pushCanvaGraphic } from "../../services/gateway-api.mjs";
+import { publishLeafletToSipsi } from "../../services/sipsi-api.mjs";
 import { reportValopankkiExport } from "../../services/valopankki-api.mjs";
 import { renderInCanva } from "../../app/mount";
 import { getTargets, targetById, validatePublishSettings, decodePublishRef, buildPushPayload } from "../publish-targets.mjs";
@@ -52,19 +53,23 @@ function outputTypeFor(target: Target): OutputTypeConfiguration {
 }
 
 function outputTypeForDiscovered(target: DiscoveredExportTarget): OutputTypeConfiguration {
-  const accepts = {
-    ...(target.formats.includes("png") || target.formats.includes("jpeg") ? { image: { format: "png" as const } } : {}),
-    ...(target.formats.includes("mp4") ? { video: { format: "mp4" as const } } : {}),
-  };
+  const isPrint = target.category === "print" || target.formats.includes("pdf_standard");
+  const docSize = (target.documentSize === "a3" || target.documentSize === "letter" || target.documentSize === "legal" ? target.documentSize : "a4") as "a4" | "a3" | "letter" | "legal";
+  const accepts = isPrint
+    ? { document: { format: "pdf_standard" as const, size: docSize } }
+    : {
+        ...(target.formats.includes("png") || target.formats.includes("jpeg") ? { image: { format: "png" as const } } : {}),
+        ...(target.formats.includes("mp4") ? { video: { format: "mp4" as const } } : {}),
+      };
   return {
     id: target.targetId,
-    displayName: `${target.serviceName} — ${target.name}`,
+    displayName: isPrint ? target.name : `${target.serviceName} — ${target.name}`,
     contentNoun: "content",
     mediaSlots: [
       {
         id: "slides",
-        displayName: target.category === "video" ? "Video" : "Slides",
-        fileCount: target.multiPage ? { min: 1 } : { exact: 1 },
+        displayName: isPrint ? "Brochure (PDF)" : target.category === "video" ? "Video" : "Slides",
+        fileCount: isPrint || !target.multiPage ? { exact: 1 } : { min: 1 },
         accepts: Object.keys(accepts).length > 0 ? accepts : { image: { format: "png" as const } },
       },
     ],
@@ -117,6 +122,50 @@ async function publishContent({ outputMedia, outputType, publishRef }: PublishCo
       { outputMedia, outputType, publishRef },
       { signageUrl: target?.ingestUrl || CONFIG.signageUrl, discoveredTargets }
     );
+  }
+
+  if (target?.kind === "print" || target?.category === "print") {
+    const settings = { ...decodePublishRef(publishRef), targetId: outputType.id };
+    const check = validatePublishSettings(settings, { discoveredTargets });
+    if (check.validityState !== "valid") {
+      return {
+        status: "app_error",
+        message: `Publish settings are incomplete: ${check.errors.join(", ")}.`,
+        appDefinedPayload: check.errors.join(","),
+      };
+    }
+    const files = outputMedia.flatMap((media) => media.files ?? []);
+    if (files.length === 0) {
+      return { status: "app_error", message: "No PDF brochure was exported from Canva." };
+    }
+    if (!target.ingestUrl) {
+      return { status: "app_error", message: "SiPSi print service address was not discovered." };
+    }
+    try {
+      const res = await publishLeafletToSipsi({
+        baseUrl: target.ingestUrl,
+        title: String(settings.name ?? "Esite"),
+        description: String(settings.print?.description ?? ""),
+        sides: settings.print?.sides || (settings.print?.folded ? "two-sided-short-edge" : "one-sided"),
+        pdfUrl: files[0].url,
+        leafletId: settings.print?.leafletId ?? null,
+      });
+      if (settings.designId) {
+        void reportValopankkiExport({
+          canvaDesignId: settings.designId,
+          canvaDesignTitle: String(settings.name ?? "Esite"),
+          exportTarget: outputType.id,
+        }).catch(() => {});
+      }
+      return { status: "completed", externalId: res.leafletId };
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      return {
+        status: "app_error",
+        message: `Could not send brochure to SiPSi: ${detail}`,
+        appDefinedPayload: detail.slice(0, 300),
+      };
+    }
   }
 
   if (target?.id === "pigraphics-stream") {
