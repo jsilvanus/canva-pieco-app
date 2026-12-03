@@ -52,6 +52,16 @@ export const TARGETS = [
     accepts: { image: { format: "png" }, video: { format: "mp4" } },
   },
   {
+    id: "valopankki-library",
+    kind: "valopankki",
+    displayName: "Valopankki (Media Library)",
+    orientation: "landscape",
+    width: 1920,
+    height: 1080,
+    enabled: true,
+    accepts: { image: { format: "png" }, video: { format: "mp4" } },
+  },
+  {
     id: "saarnavideo",
     displayName: "Saarnavideo [later]",
     orientation: "landscape",
@@ -140,7 +150,21 @@ export function validatePublishSettings(settings, options) {
     };
   }
 
+  if (target?.kind === "valopankki") {
+    const v = settings?.valopankki ?? {};
+    if (!String(v.designerName ?? "").trim()) errors.push("designerName");
+    if (v.usesPhotos && !String(v.photographerName ?? "").trim()) errors.push("photographerName");
+    return {
+      validityState: errors.length === 0 ? "valid" : "invalid_missing_required_fields",
+      errors,
+    };
+  }
+
   if (target?.kind === "print" || target?.category === "print") {
+    const p = settings?.print ?? {};
+    if (p.enableOn && !DATE.test(p.enableOn)) errors.push("schedule");
+    else if (p.disableOn && !DATE.test(p.disableOn)) errors.push("schedule");
+    else if (p.enableOn && p.disableOn && p.enableOn > p.disableOn) errors.push("schedule");
     return {
       validityState: errors.length === 0 ? "valid" : "invalid_missing_required_fields",
       errors,
@@ -230,6 +254,9 @@ function validateSignageSettings(settings) {
   if (s.secondsAll !== undefined && s.secondsAll !== null) values.push(s.secondsAll);
   if (s.secondsByPage && typeof s.secondsByPage === "object") values.push(...Object.values(s.secondsByPage));
   if (!values.every(validSeconds)) errors.push("seconds");
+  if (s.enableOn && !DATE.test(s.enableOn)) errors.push("schedule");
+  else if (s.disableOn && !DATE.test(s.disableOn)) errors.push("schedule");
+  else if (s.enableOn && s.disableOn && s.enableOn > s.disableOn) errors.push("schedule");
   return errors;
 }
 
@@ -272,6 +299,8 @@ export function buildSignagePushPayload(settings, files) {
           ...(s.text ? { caption: s.text } : {}),
           ...(s.link ? { link: s.link } : {}),
         } : {}),
+        ...(s.enableOn ? { startDatetime: `${s.enableOn}T00:00:00Z` } : {}),
+        ...(s.disableOn ? { endDatetime: `${s.disableOn}T23:59:59Z` } : {}),
         ...(kind !== "video" && seconds !== undefined && seconds !== null ? { seconds } : {}),
       };
     }),
@@ -284,7 +313,7 @@ export function encodeSignageSettings(sig) {
   if (sig?.secondsAll !== undefined) out.secondsAll = sig.secondsAll;
   if (sig?.secondsByPage) out.secondsByPage = sig.secondsByPage;
   if (sig?.enableNow) out.enableNow = true;
-  for (const key of ["alt", "title", "text", "link"]) if (sig?.[key]) out[key] = sig[key];
+  for (const key of ["alt", "title", "text", "link", "enableOn", "disableOn"]) if (sig?.[key]) out[key] = sig[key];
   return JSON.stringify(out);
 }
 
@@ -306,5 +335,7 @@ export function parseSignageSettings(text) {
     ...(typeof o.title === "string" ? { title: o.title } : {}),
     ...(typeof o.text === "string" ? { text: o.text } : {}),
     ...(typeof o.link === "string" ? { link: o.link } : {}),
+    ...(typeof o.enableOn === "string" ? { enableOn: o.enableOn } : {}),
+    ...(typeof o.disableOn === "string" ? { disableOn: o.disableOn } : {}),
   };
 }

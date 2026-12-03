@@ -302,6 +302,10 @@ export async function listValopankkiInstances({
       const seenUrls = new Set([normalizeGatewayUrl(defaultBank.url)]);
       for (const s of services) {
         if (!s || typeof s !== "object") continue;
+        const serviceType = typeof s.type === "string" ? s.type.toLowerCase() : "";
+        const caps = Array.isArray(s.capabilities) ? s.capabilities : [];
+        if (serviceType && serviceType !== "valopankki") continue;
+        if (!serviceType && !caps.includes("media_bank") && !caps.includes("asset_library")) continue;
         const rawUrl = s.endpoint_url || s.url;
         const norm = normalizeGatewayUrl(rawUrl);
         if (!norm || seenUrls.has(norm)) continue;
@@ -424,6 +428,11 @@ export async function listDiscoveredExportTargets({
  * @param {AbortSignal} [options.signal]
  * @returns {Promise<DiscoveryCatalog>}
  */
+export function isLocalAnnoService(service) {
+  const caps = Array.isArray(service?.capabilities) ? service.capabilities : [];
+  return caps.includes("local_texts") || service?.metadata?.source === "local";
+}
+
 export async function discoverAllServices({
   discoveryUrl = CONFIG.piDiscoveryUrl || CONFIG.tunnusUrl,
   fetch: fetchFn = globalThis.fetch,
@@ -437,6 +446,7 @@ export async function discoverAllServices({
     annoServices: [],
     saarnavideoServices: [],
     printServices: [],
+    eventsServices: [],
     all: [],
   };
 
@@ -496,8 +506,11 @@ export async function discoverAllServices({
       if (type === "valopankki" || caps.includes("asset_library") || caps.includes("media_bank")) {
         result.valopankkiServices.push(service);
       }
-      if (type === "anno" || type === "vuosi" || caps.includes("church_year") || caps.includes("calendar")) {
+      if (type === "anno" || type === "anno-api" || type === "vuosi" || caps.includes("church_year")) {
         result.annoServices.push(service);
+      }
+      if (type === "events" || type === "katrina" || caps.includes("events") || (caps.includes("calendar") && type !== "anno" && type !== "anno-api" && type !== "vuosi")) {
+        result.eventsServices.push(service);
       }
       if (type === "saarnavideo" || caps.includes("video_archive") || caps.includes("sermon_video")) {
         result.saarnavideoServices.push(service);

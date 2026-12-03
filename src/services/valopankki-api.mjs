@@ -319,6 +319,99 @@ export async function useValopankkiAsset(
 }
 
 /**
+ * Exports a rendered Canva design (image or video URL + Canva design ID link) into Valopankki.
+ * Calls `POST /api/canva/v1/assets`.
+ */
+export async function exportDesignToValopankki(
+  {
+    title,
+    fileUrl,
+    mediaType = "image",
+    canvaDesignId,
+    collectionId,
+    isPrivate = false,
+    usageChannels = [],
+    designerName,
+    usesPhotos = false,
+    photographerName,
+    usedAssetIds = [],
+  },
+  {
+    valopankkiUrl,
+    parishSlug,
+    fetch: fetchFn = globalThis.fetch,
+    signal,
+  } = {}
+) {
+  const apiBase = resolveApiBase(valopankkiUrl);
+  const headers = await buildHeaders(parishSlug);
+  headers["Content-Type"] = "application/json";
+
+  const res = await fetchFn(`${apiBase}/assets`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      title,
+      fileUrl,
+      mediaType,
+      canvaDesignId,
+      collectionId,
+      isPrivate,
+      usageChannels,
+      ...(designerName ? { designerName } : {}),
+      usesPhotos: Boolean(usesPhotos),
+      ...(usesPhotos && photographerName ? { photographerName } : {}),
+      ...(Array.isArray(usedAssetIds) && usedAssetIds.length > 0 ? { usedAssetIds } : {}),
+    }),
+    signal,
+  });
+
+  if (!res.ok) {
+    throw new Error(`Failed to export design to Valopankki: ${res.status} ${res.statusText}`);
+  }
+  return await res.json();
+}
+
+/**
+ * Checks whether intended usage is allowed for the given Valopankki asset IDs,
+ * including withdrawn-consent and downstream source asset checks.
+ * Calls `POST /api/canva/v1/assets/check-usage`.
+ */
+export async function checkValopankkiUsageAllowed(
+  {
+    assetIds = [],
+    intendedUsage,
+    canvaDesignId,
+  },
+  {
+    valopankkiUrl,
+    parishSlug,
+    fetch: fetchFn = globalThis.fetch,
+    signal,
+  } = {}
+) {
+  const apiBase = resolveApiBase(valopankkiUrl);
+  const headers = await buildHeaders(parishSlug);
+  headers["Content-Type"] = "application/json";
+
+  const res = await fetchFn(`${apiBase}/assets/check-usage`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      assetIds,
+      intendedUsage,
+      ...(canvaDesignId ? { canvaDesignId } : {}),
+    }),
+    signal,
+  });
+
+  if (!res.ok) {
+    throw new Error(`Failed to check Valopankki usage permission: ${res.status} ${res.statusText}`);
+  }
+  return await res.json();
+}
+
+/**
  * Reports when a Canva design containing Valopankki assets is exported or published.
  * Calls `POST /api/canva/v1/audit/export` with fallback to individual `/use` calls.
  */

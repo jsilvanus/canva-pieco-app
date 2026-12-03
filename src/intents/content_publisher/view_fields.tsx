@@ -1,5 +1,6 @@
 import { useIntl } from "react-intl";
-import { Alert, Button, Checkbox, FormField, NumberInput, Rows, Select, Text, TextInput } from "@canva/app-ui-kit";
+import { Alert, Button, Checkbox, Column, Columns, DateInput, FormField, NumberInput, Rows, Select, Text, TextInput } from "@canva/app-ui-kit";
+import type { DateObj } from "@canva/app-ui-kit";
 import type { SignageScreen } from "../../services/signage-api.mjs";
 import type { SignageSettings } from "../publish-targets.mjs";
 import type { ScreenListState } from "./signage-publisher.mjs";
@@ -14,6 +15,12 @@ type Props = {
   onChange: (patch: Partial<SignageSettings>) => void;
   hasDesignText?: boolean;
   onFillFromDesign?: () => void;
+};
+
+const toIso = (d?: DateObj) => (d ? `${d.year}-${String(d.month).padStart(2, "0")}-${String(d.day).padStart(2, "0")}` : "");
+const fromIso = (s?: string): DateObj | undefined => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s ?? "");
+  return m ? { year: Number(m[1]), month: Number(m[2]), day: Number(m[3]) } : undefined;
 };
 
 /** Sissi web-view publishing: view picker, embed metadata, and independent live activation. */
@@ -84,6 +91,30 @@ export function ViewFields({ value, views, errors, showErrors, onRetry, onChange
         error={showErrors && (secondsInvalid || errors.includes("seconds"))}
         control={(props) => <NumberInput {...props} min={1} max={3600} step={1} onChange={(secondsAll) => onChange({ secondsAll: secondsAll === undefined || Number.isNaN(secondsAll) ? undefined : Math.trunc(secondsAll) })} />}
       />
+      <Columns spacing="1u">
+        <Column>
+          <FormField
+            label={intl.formatMessage({ defaultMessage: "Enable on", description: "Optional start date for Sissi web view item" })}
+            labelMarker="optional"
+            value={fromIso(value.enableOn)}
+            error={showErrors && errors.includes("schedule")}
+            control={(props) => (
+              <DateInput {...props} onChange={(d?: DateObj) => onChange({ enableOn: toIso(d) || undefined })} />
+            )}
+          />
+        </Column>
+        <Column>
+          <FormField
+            label={intl.formatMessage({ defaultMessage: "Disable on", description: "Optional end date for Sissi web view item" })}
+            labelMarker="optional"
+            value={fromIso(value.disableOn)}
+            error={showErrors && errors.includes("schedule")}
+            control={(props) => (
+              <DateInput {...props} min={fromIso(value.enableOn)} onChange={(d?: DateObj) => onChange({ disableOn: toIso(d) || undefined })} />
+            )}
+          />
+        </Column>
+      </Columns>
       <Checkbox
         label={intl.formatMessage({ defaultMessage: "Go live now", description: "Enable the newly published entries on the selected web view immediately" })}
         description={canOperate

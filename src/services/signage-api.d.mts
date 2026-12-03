@@ -14,7 +14,27 @@ export type SignageScreen = {
   embed?: { type?: "carousel" | "single" | "gallery"; options?: { fit?: "contain" | "cover"; aspect?: string; dots?: boolean }; allowedOrigins?: string[] } | null;
 };
 export type SignagePage = { pageNumber: number; url: string; kind?: "image" | "video"; seconds?: number; alt?: string; headline?: string; caption?: string; link?: string };
-export type SignagePushRequest = { screenId: string; mode?: "append" | "replace"; enabled?: boolean; title: string; pages: SignagePage[] };
+export type SignagePlaylistEntry = {
+  entryId: string;
+  order?: number;
+  title?: string;
+  kind: "image" | "video";
+  enabled: boolean;
+  seconds?: number;
+  width?: number;
+  height?: number;
+  mediaId?: string;
+  ext?: string;
+  assetUrl?: string | null;
+  thumbnailUrl?: string | null;
+  canvaDesignId?: string | null;
+  pushId?: string | null;
+  addedAt?: string;
+  startDatetime?: string | null;
+  endDatetime?: string | null;
+  useAt?: string | null;
+};
+export type SignagePushRequest = { screenId: string; mode?: "append" | "replace"; enabled?: boolean; title: string; pages: SignagePage[]; overwriteEntryId?: string | null };
 export type SignagePushAccepted = { pushId: string; taskId: string; state: "queued"; screenId: string; isSimulated?: boolean };
 export type SignagePushStatus = {
   pushId: string;
@@ -58,7 +78,10 @@ export class SignageError extends Error {
 export function signageErrorFromCode(code: string, status: number, serviceMessage?: string | null, details?: unknown): SignageError;
 export function setSignageFetchImpl(fn: typeof fetch): void;
 export function resetSignageFetchImpl(): void;
-export function listScreens(options?: SignageRequestOptions): Promise<SignageScreen[]>;
+export function listScreens(options?: SignageRequestOptions & { kind?: "screen" | "view" | "aggregate" }): Promise<SignageScreen[]>;
+export function listViews(options?: SignageRequestOptions): Promise<SignageScreen[]>;
+export function getScreenPlaylist(screenId: string, options?: SignageRequestOptions): Promise<{ screen: SignageScreen; entries: SignagePlaylistEntry[] }>;
+export function reorderScreenPlaylist(screenId: string, entryIds: string[], options?: SignageRequestOptions): Promise<unknown>;
 export function pushSignage(request: SignagePushRequest, options?: SignageRequestOptions): Promise<SignagePushAccepted>;
 export function getSignagePush(pushId: string, options?: SignageRequestOptions): Promise<SignagePushStatus>;
 export function describeSignagePush(status: SignagePushStatus): string;

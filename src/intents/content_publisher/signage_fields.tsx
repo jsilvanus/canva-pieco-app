@@ -1,5 +1,6 @@
 import { useIntl } from "react-intl";
-import { Alert, Button, Checkbox, FormField, NumberInput, Rows, Select, Text } from "@canva/app-ui-kit";
+import { Alert, Button, Checkbox, Column, Columns, DateInput, FormField, NumberInput, Rows, Select, Text } from "@canva/app-ui-kit";
+import type { DateObj } from "@canva/app-ui-kit";
 import type { SignageScreen } from "../../services/signage-api.mjs";
 import type { SignageSettings } from "../publish-targets.mjs";
 import { findScreenById, formatScreenOptionLabel, isValidSecondsValue } from "./signage-publisher.mjs";
@@ -12,6 +13,12 @@ type SignageFieldsProps = {
   showErrors: boolean;
   onRetryScreens: () => void;
   onChange: (patch: Partial<SignageSettings>) => void;
+};
+
+const toIso = (d?: DateObj) => (d ? `${d.year}-${String(d.month).padStart(2, "0")}-${String(d.day).padStart(2, "0")}` : "");
+const fromIso = (s?: string): DateObj | undefined => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s ?? "");
+  return m ? { year: Number(m[1]), month: Number(m[2]), day: Number(m[3]) } : undefined;
 };
 
 /** Signage-specific publish settings: screen picker, the Enable now switch, and default image seconds. */
@@ -91,6 +98,31 @@ export function SignageFields({
           />
         )}
       />
+
+      <Columns spacing="1u">
+        <Column>
+          <FormField
+            label={intl.formatMessage({ defaultMessage: "Enable on", description: "Optional start date for signage slide" })}
+            labelMarker="optional"
+            value={fromIso(signage.enableOn)}
+            error={showErrors && errors.includes("schedule")}
+            control={(props) => (
+              <DateInput {...props} onChange={(d?: DateObj) => onChange({ enableOn: toIso(d) || undefined })} />
+            )}
+          />
+        </Column>
+        <Column>
+          <FormField
+            label={intl.formatMessage({ defaultMessage: "Disable on", description: "Optional end date for signage slide" })}
+            labelMarker="optional"
+            value={fromIso(signage.disableOn)}
+            error={showErrors && errors.includes("schedule")}
+            control={(props) => (
+              <DateInput {...props} min={fromIso(signage.enableOn)} onChange={(d?: DateObj) => onChange({ disableOn: toIso(d) || undefined })} />
+            )}
+          />
+        </Column>
+      </Columns>
 
       <Checkbox
         label={intl.formatMessage({ defaultMessage: "Enable now", description: "Puts the published slides live on the signage screen at once" })}

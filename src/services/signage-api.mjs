@@ -198,6 +198,108 @@ export function listViews(options = {}) {
   return listScreens({ ...options, kind: "view" });
 }
 
+const MOCK_PLAYLIST_SVG = (label, bg) =>
+  `data:image/svg+xml;utf8,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180" viewBox="0 0 320 180"><rect width="320" height="180" fill="${bg}"/><text x="50%" y="50%" fill="#ffffff" font-family="sans-serif" font-size="16" font-weight="bold" text-anchor="middle" dominant-baseline="middle">${label}</text></svg>`,
+  )}`;
+
+const MOCK_PLAYLIST_ENTRIES = Object.freeze({
+  "aula-1": [
+    {
+      entryId: "entry_aula_1",
+      order: 0,
+      title: "1. adventin messu (Aula)",
+      kind: "image",
+      enabled: true,
+      seconds: 10,
+      width: 1920,
+      height: 1080,
+      canvaDesignId: "canva_mock_1",
+      useAt: "2026-11-29",
+      assetUrl: MOCK_PLAYLIST_SVG("1. adventin messu", "#4C1D95"),
+      thumbnailUrl: MOCK_PLAYLIST_SVG("1. adventin messu", "#4C1D95"),
+    },
+    {
+      entryId: "entry_aula_2",
+      order: 1,
+      title: "Kauneimmat joululaulut",
+      kind: "image",
+      enabled: true,
+      seconds: 12,
+      width: 1920,
+      height: 1080,
+      useAt: "2026-12-03/2026-12-15",
+      assetUrl: MOCK_PLAYLIST_SVG("Joululaulut", "#1E3A8A"),
+      thumbnailUrl: MOCK_PLAYLIST_SVG("Joululaulut", "#1E3A8A"),
+    },
+  ],
+  "kappeli-1": [
+    {
+      entryId: "entry_kappeli_1",
+      order: 0,
+      title: "Siunauskappelin tiedote",
+      kind: "image",
+      enabled: true,
+      seconds: 15,
+      width: 1080,
+      height: 1920,
+      useAt: null,
+      assetUrl: MOCK_PLAYLIST_SVG("Kappeli tiedote", "#065F46"),
+      thumbnailUrl: MOCK_PLAYLIST_SVG("Kappeli tiedote", "#065F46"),
+    },
+  ],
+  "web-main": [
+    {
+      entryId: "entry_web_1",
+      order: 0,
+      title: "Etusivun adventtinosto",
+      kind: "image",
+      enabled: true,
+      seconds: 10,
+      width: 1920,
+      height: 1080,
+      canvaDesignId: "canva_mock_1",
+      useAt: "2026-11-29/2026-12-06",
+      assetUrl: MOCK_PLAYLIST_SVG("Etusivun nosto", "#7E003E"),
+      thumbnailUrl: MOCK_PLAYLIST_SVG("Etusivun nosto", "#7E003E"),
+    },
+  ],
+});
+
+/**
+ * Fetches ordered playlist entries for a screen or web view (`GET /api/v1/screens/:screenId`).
+ */
+export async function getScreenPlaylist(screenId, options = {}) {
+  if (!screenId) throw new SignageError("SCREEN_NOT_FOUND", 404, "Screen ID is required");
+  if (await useMock(options)) {
+    const allMock = [...MOCK_SCREENS, ...MOCK_VIEWS];
+    const screen = allMock.find((s) => s.id === screenId) || { id: screenId, name: screenId, kind: "screen" };
+    return { screen: { ...screen }, entries: [...(MOCK_PLAYLIST_ENTRIES[screenId] || [])] };
+  }
+  if (!resolveBaseUrl(options)) throw notConfigured();
+  const data = await apiRequest(`/screens/${encodeURIComponent(screenId)}`, options);
+  return {
+    screen: data?.screen || { id: screenId, name: screenId },
+    entries: Array.isArray(data?.entries) ? data.entries : [],
+  };
+}
+
+/**
+ * Reorders entries in a Sissi screen or view playlist (`PUT /api/v1/screens/:screenId/entries`).
+ */
+export async function reorderScreenPlaylist(screenId, entryIds, options = {}) {
+  if (!screenId) throw new SignageError("SCREEN_NOT_FOUND", 404, "Screen ID is required");
+  if (await useMock(options)) {
+    return { ok: true, screenId, entryIds: [...entryIds], isSimulated: true };
+  }
+  if (!resolveBaseUrl(options)) throw notConfigured();
+  return apiRequest(`/screens/${encodeURIComponent(screenId)}/entries`, {
+    ...options,
+    method: "PUT",
+    body: { entryIds },
+  });
+}
+
 /**
  * Starts a push (202). `enabled` false (default) adds the slides disabled; true puts them live at once.
  * `pages` are `{ pageNumber, url, kind?, seconds? }` in play order.

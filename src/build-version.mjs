@@ -1,2 +1,2 @@
 // Auto-incremented by scripts/build-js.mjs whenever the JS bundle is built.
-export const BUILD_VERSION = 31;
+export const BUILD_VERSION = 39;

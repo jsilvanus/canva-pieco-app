@@ -1,26 +1,20 @@
 import { useState } from "react";
 import { useIntl } from "react-intl";
-import { Alert, Button, Columns, Column, FormField, Rows, Select, TextInput } from "@canva/app-ui-kit";
+import { Alert, Badge, Box, Button, Columns, Column, FormField, Rows, Text, TextInput, Title } from "@canva/app-ui-kit";
 import { CONFIG, saveRuntimeSettings, clearRuntimeSettings, normalizeGatewayUrl } from "../config.mjs";
-import { discoverAllServices } from "../services/pi-discovery.mjs";
-import type { DiscoveredService } from "../services/pi-discovery.d.mts";
+import { discoverAllServices, isLocalAnnoService } from "../services/pi-discovery.mjs";
+import type { DiscoveryCatalog, DiscoveredService } from "../services/pi-discovery.d.mts";
 
-/** Gateway address, discovery API and access keys, kept in this browser's storage (see config.mjs). */
+/**
+ * Simplified Discovery-only Settings (Design Intent only).
+ * Holds only the Tunnus Discovery URL, a Discover button, and a report of discovered services.
+ */
 export function SettingsForm({ onClose, onSaved }: { onClose?: () => void; onSaved: () => void }) {
   const intl = useIntl();
   const [piDiscoveryUrl, setPiDiscoveryUrl] = useState(CONFIG.piDiscoveryUrl);
-  const [gatewayUrl, setGatewayUrl] = useState(CONFIG.gatewayUrl);
-  const [gatewayApiKey, setGatewayApiKey] = useState(CONFIG.gatewayApiKey);
-  const [signageUrl, setSignageUrl] = useState(CONFIG.signageUrl);
-  const [signagePushKey, setSignagePushKey] = useState(CONFIG.signagePushKey);
-  const [annoUrl, setAnnoUrl] = useState(CONFIG.annoUrl);
-  const [valopankkiUrl, setValopankkiUrl] = useState(CONFIG.valopankkiUrl);
-
   const [discovering, setDiscovering] = useState(false);
   const [discoveryStatus, setDiscoveryStatus] = useState<string | null>(null);
-  const [discoveredGateways, setDiscoveredGateways] = useState<DiscoveredService[]>([]);
-  const [discoveredSignage, setDiscoveredSignage] = useState<DiscoveredService[]>([]);
-  const [discoveredValopankki, setDiscoveredValopankki] = useState<DiscoveredService[]>([]);
+  const [catalog, setCatalog] = useState<DiscoveryCatalog | null>(null);
   const [error, setError] = useState("");
 
   const handleDiscover = async () => {
@@ -28,43 +22,32 @@ export function SettingsForm({ onClose, onSaved }: { onClose?: () => void; onSav
     setDiscoveryStatus(null);
     setError("");
     try {
-      const catalog = await discoverAllServices({ discoveryUrl: piDiscoveryUrl });
-      const totalCount = catalog.all.length;
+      const result = await discoverAllServices({ discoveryUrl: piDiscoveryUrl });
+      setCatalog(result);
+      const totalCount = result.all.length;
 
-      setDiscoveredGateways(catalog.piGateways);
-      setDiscoveredSignage(catalog.signageServices);
-      setDiscoveredValopankki(catalog.valopankkiServices);
+      const gatewayUrl = normalizeGatewayUrl(result.piGateways[0]?.endpoint_url || result.piGateways[0]?.url) || CONFIG.gatewayUrl;
+      const signageUrl = normalizeGatewayUrl(result.signageServices[0]?.endpoint_url || result.signageServices[0]?.url) || CONFIG.signageUrl;
+      const valopankkiUrl = normalizeGatewayUrl(result.valopankkiServices[0]?.endpoint_url || result.valopankkiServices[0]?.url) || CONFIG.valopankkiUrl;
+      const officialAnno = result.annoServices.find((s) => !isLocalAnnoService(s)) || result.annoServices[0];
+      const localAnno = result.annoServices.find((s) => isLocalAnnoService(s));
+      const annoUrl = normalizeGatewayUrl(officialAnno?.endpoint_url || officialAnno?.url) || CONFIG.annoUrl;
+      const localAnnoUrl = normalizeGatewayUrl(localAnno?.endpoint_url || localAnno?.url) || CONFIG.localAnnoUrl;
 
-      // Auto-fill fields from discovered services
-      if (catalog.piGateways.length > 0) {
-        const primaryGateway = catalog.piGateways[0];
-        const rawUrl = primaryGateway.endpoint_url || primaryGateway.url;
-        const norm = normalizeGatewayUrl(rawUrl);
-        if (norm) setGatewayUrl(norm);
-      }
-      if (catalog.signageServices.length > 0) {
-        const primarySignage = catalog.signageServices[0];
-        const rawUrl = primarySignage.endpoint_url || primarySignage.url;
-        const norm = normalizeGatewayUrl(rawUrl);
-        if (norm) setSignageUrl(norm);
-      }
-      if (catalog.valopankkiServices.length > 0) {
-        const primaryValopankki = catalog.valopankkiServices[0];
-        const rawUrl = primaryValopankki.endpoint_url || primaryValopankki.url;
-        const norm = normalizeGatewayUrl(rawUrl);
-        if (norm) setValopankkiUrl(norm);
-      }
-      if (catalog.annoServices.length > 0) {
-        const primaryAnno = catalog.annoServices[0];
-        const rawUrl = primaryAnno.endpoint_url || primaryAnno.url;
-        const norm = normalizeGatewayUrl(rawUrl);
-        if (norm) setAnnoUrl(norm);
-      }
+      saveRuntimeSettings({
+        piDiscoveryUrl,
+        gatewayUrl,
+        gatewayApiKey: CONFIG.gatewayApiKey,
+        signageUrl,
+        valopankkiUrl,
+        annoUrl,
+        localAnnoUrl,
+      });
 
       if (totalCount > 0) {
         setDiscoveryStatus(
           intl.formatMessage(
-            { defaultMessage: "Discovered {count} church services from Tunnus.", description: "Notice when discovery succeeds" },
+            { defaultMessage: "Discovered {count} services from Tunnus.", description: "Notice when discovery succeeds" },
             { count: totalCount },
           ),
         );
@@ -85,7 +68,11 @@ export function SettingsForm({ onClose, onSaved }: { onClose?: () => void; onSav
 
   const save = () => {
     try {
-      saveRuntimeSettings({ gatewayUrl, gatewayApiKey, signageUrl, signagePushKey, annoUrl, valopankkiUrl, piDiscoveryUrl });
+      saveRuntimeSettings({
+        piDiscoveryUrl,
+        gatewayUrl: CONFIG.gatewayUrl,
+        gatewayApiKey: CONFIG.gatewayApiKey,
+      });
       setError("");
       onSaved();
     } catch (err) {
@@ -93,23 +80,32 @@ export function SettingsForm({ onClose, onSaved }: { onClose?: () => void; onSav
     }
   };
 
+  const groups: { title: string; items: DiscoveredService[] }[] = catalog
+    ? [
+        { title: intl.formatMessage({ defaultMessage: "Pi", description: "Discovery report group" }), items: catalog.piGateways },
+        { title: intl.formatMessage({ defaultMessage: "Info screens & Web views (Sissi)", description: "Discovery report group" }), items: catalog.signageServices },
+        { title: intl.formatMessage({ defaultMessage: "Print service (SiPSi)", description: "Discovery report group" }), items: catalog.printServices },
+        { title: intl.formatMessage({ defaultMessage: "Valopankki", description: "Discovery report group" }), items: catalog.valopankkiServices },
+        { title: intl.formatMessage({ defaultMessage: "Church Year (Anno)", description: "Discovery report group" }), items: catalog.annoServices },
+        { title: intl.formatMessage({ defaultMessage: "Events (Katrina)", description: "Discovery report group" }), items: catalog.eventsServices },
+      ]
+    : [];
+
   return (
     <Rows spacing="1.5u">
-      {/* 1. Service Discovery API (First) */}
-      <BoxWrapper>
-        <FormField
-          label={intl.formatMessage({ defaultMessage: "Service Discovery API (Tunnus)", description: "Label of the Service Discovery API field" })}
-          description={intl.formatMessage({
-            defaultMessage: "Address of Tunnus discovery catalog. Click Discover to populate all connected systems.",
-            description: "Help text under discovery field",
-          })}
-          value={piDiscoveryUrl}
-          control={(props) => <TextInput {...props} type="url" onChange={setPiDiscoveryUrl} />}
-        />
-        <Button variant="secondary" onClick={handleDiscover} loading={discovering} disabled={discovering} stretch>
-          {intl.formatMessage({ defaultMessage: "Discover Services", description: "Button to query Tunnus discovery API" })}
-        </Button>
-      </BoxWrapper>
+      <FormField
+        label={intl.formatMessage({ defaultMessage: "Service Discovery URL", description: "Label of the Service Discovery API field" })}
+        description={intl.formatMessage({
+          defaultMessage: "Address of Tunnus discovery catalog. Click Discover to find all connected parish services.",
+          description: "Help text under discovery field",
+        })}
+        value={piDiscoveryUrl}
+        control={(props) => <TextInput {...props} type="url" onChange={setPiDiscoveryUrl} />}
+      />
+
+      <Button variant="primary" onClick={() => void handleDiscover()} loading={discovering} disabled={discovering} stretch>
+        {intl.formatMessage({ defaultMessage: "Discover", description: "Button to query Tunnus discovery API" })}
+      </Button>
 
       {discoveryStatus && (
         <Alert tone="info" onDismiss={() => setDiscoveryStatus(null)}>
@@ -123,181 +119,64 @@ export function SettingsForm({ onClose, onSaved }: { onClose?: () => void; onSav
         </Alert>
       )}
 
-      {/* 2. Pi Gateway Options & Address */}
-      {discoveredGateways.length > 1 && (
-        <FormField
-          label={intl.formatMessage({ defaultMessage: "Discovered Pi Gateway options", description: "Label for Pi Gateway selector" })}
-          value={gatewayUrl}
-          control={() => (
-            <Select
-              value={gatewayUrl}
-              options={discoveredGateways.map((g) => {
-                const url = normalizeGatewayUrl(g.endpoint_url || g.url) || "";
-                return {
-                  value: url,
-                  label: intl.formatMessage(
-                    { defaultMessage: "{name} ({venue}) — {url}", description: "Discovered gateway option label" },
-                    { name: g.name || g.id, venue: g.venue || "venue", url }
-                  ),
-                };
-              })}
-              onChange={(val) => {
-                if (val) setGatewayUrl(val);
-              }}
-            />
-          )}
-        />
+      {catalog && (
+        <Rows spacing="1u">
+          <Title size="small">
+            {intl.formatMessage({ defaultMessage: "Discovered services", description: "Heading for discovery report" })}
+          </Title>
+          {groups.map((g) => (
+            <Box key={g.title} padding="1u" background="neutral" borderRadius="standard">
+              <Rows spacing="0.5u">
+                <Columns spacing="1u" alignY="center">
+                  <Column>
+                    <Text size="small" variant="bold">{g.title}</Text>
+                  </Column>
+                  <Column width="content">
+                    <Badge tone={g.items.length > 0 ? "positive" : "contrast"} text={String(g.items.length)} />
+                  </Column>
+                </Columns>
+                {g.items.map((svc) => {
+                  const svcLabel = `${svc.name || svc.id} (${svc.endpoint_url || svc.url})`;
+                  return (
+                    <Text key={svc.id} size="small" tone="secondary">
+                      {svcLabel}
+                    </Text>
+                  );
+                })}
+              </Rows>
+            </Box>
+          ))}
+        </Rows>
       )}
 
-      <FormField
-        label={intl.formatMessage({ defaultMessage: "Pi Gateway (https)", description: "Label of the Pi Gateway URL field" })}
-        description={intl.formatMessage({
-          defaultMessage: "Pi Gateway connects to local church presentation and ATEM systems.",
-          description: "Help text for Pi Gateway URL field",
-        })}
-        value={gatewayUrl}
-        control={(props) => <TextInput {...props} type="url" onChange={setGatewayUrl} />}
-      />
-
-      <FormField
-        label={intl.formatMessage({ defaultMessage: "Pi Gateway access key", description: "Label of the gateway access key field" })}
-        labelMarker="optional"
-        description={intl.formatMessage({
-          defaultMessage: "Leave empty when the gateway accepts your Canva / Tunnus sign-in.",
-          description: "Help text under the access key field",
-        })}
-        value={gatewayApiKey}
-        control={(props) => <TextInput {...props} onChange={setGatewayApiKey} />}
-      />
-
-      {/* 3. Sissi (Signage) Options & Address */}
-      {discoveredSignage.length > 1 && (
-        <FormField
-          label={intl.formatMessage({ defaultMessage: "Discovered Sissi options", description: "Label for Sissi selector" })}
-          value={signageUrl}
-          control={() => (
-            <Select
-              value={signageUrl}
-              options={discoveredSignage.map((s) => {
-                const url = normalizeGatewayUrl(s.endpoint_url || s.url) || "";
-                return {
-                  value: url,
-                  label: intl.formatMessage(
-                    { defaultMessage: "{name} — {url}", description: "Discovered signage option label" },
-                    { name: s.name || s.id, url }
-                  ),
-                };
-              })}
-              onChange={(val) => {
-                if (val) setSignageUrl(val);
-              }}
-            />
-          )}
-        />
-      )}
-
-      <FormField
-        label={intl.formatMessage({ defaultMessage: "Sissi (Signage) (https)", description: "Label of the signage service URL field" })}
-        labelMarker="optional"
-        description={intl.formatMessage({
-          defaultMessage: "Include the path if there is one, for example https://host/sissi. Leave empty to turn signage off.",
-          description: "Help text under the signage address field",
-        })}
-        value={signageUrl}
-        control={(props) => <TextInput {...props} type="url" onChange={setSignageUrl} />}
-      />
-
-      <FormField
-        label={intl.formatMessage({ defaultMessage: "Sissi signage key", description: "Label of the signage push key field" })}
-        labelMarker="optional"
-        description={intl.formatMessage({
-          defaultMessage: "Only needed outside Canva. Leave empty when signage accepts your Canva sign-in.",
-          description: "Help text under the signage key field",
-        })}
-        value={signagePushKey}
-        control={(props) => <TextInput {...props} onChange={setSignagePushKey} />}
-      />
-
-      {/* 4. Valopankki Options & Address */}
-      {discoveredValopankki.length > 1 && (
-        <FormField
-          label={intl.formatMessage({ defaultMessage: "Discovered Valopankki options", description: "Label for Valopankki selector" })}
-          value={valopankkiUrl}
-          control={() => (
-            <Select
-              value={valopankkiUrl}
-              options={discoveredValopankki.map((v) => {
-                const url = normalizeGatewayUrl(v.endpoint_url || v.url) || "";
-                return {
-                  value: url,
-                  label: intl.formatMessage(
-                    { defaultMessage: "{name} ({venue}) — {url}", description: "Discovered valopankki option label" },
-                    { name: v.name || v.id, venue: v.venue || "parish", url }
-                  ),
-                };
-              })}
-              onChange={(val) => {
-                if (val) setValopankkiUrl(val);
-              }}
-            />
-          )}
-        />
-      )}
-
-      <FormField
-        label={intl.formatMessage({ defaultMessage: "Valopankki (https)", description: "Label of the Valopankki media library URL field" })}
-        labelMarker="optional"
-        description={intl.formatMessage({
-          defaultMessage: "Parish media bank for photos, brand assets, and logos.",
-          description: "Help text for Valopankki URL field",
-        })}
-        value={valopankkiUrl}
-        control={(props) => <TextInput {...props} type="url" onChange={setValopankkiUrl} />}
-      />
-
-      {/* 5. Church Year API (Anno) */}
-      <FormField
-        label={intl.formatMessage({ defaultMessage: "Church year API (Anno) (https)", description: "Label of the Anno API URL field" })}
-        labelMarker="optional"
-        description={intl.formatMessage({
-          defaultMessage: "Finnish Evangelical Lutheran Church liturgical calendar and readings.",
-          description: "Help text for Anno API field",
-        })}
-        value={annoUrl}
-        control={(props) => <TextInput {...props} type="url" onChange={setAnnoUrl} />}
-      />
-
-      {/* Action Buttons */}
       <Columns spacing="1u">
         <Column>
-          <Button variant="primary" onClick={save} stretch>
-            {intl.formatMessage({ defaultMessage: "Save", description: "Saves the settings" })}
+          <Button variant="secondary" onClick={save} stretch>
+            {intl.formatMessage({ defaultMessage: "Save", description: "Save settings button" })}
           </Button>
         </Column>
-        <Column>
+        <Column width="content">
           <Button
-            variant="secondary"
+            variant="tertiary"
             onClick={() => {
               clearRuntimeSettings();
+              setPiDiscoveryUrl(CONFIG.piDiscoveryUrl);
+              setCatalog(null);
+              setDiscoveryStatus(null);
               onSaved();
             }}
-            stretch
           >
-            {intl.formatMessage({ defaultMessage: "Use defaults", description: "Clears saved settings" })}
+            {intl.formatMessage({ defaultMessage: "Reset", description: "Reset settings button" })}
           </Button>
         </Column>
         {onClose && (
           <Column width="content">
             <Button variant="tertiary" onClick={onClose}>
-              {intl.formatMessage({ defaultMessage: "Close", description: "Closes the settings form" })}
+              {intl.formatMessage({ defaultMessage: "Close", description: "Close settings button" })}
             </Button>
           </Column>
         )}
       </Columns>
     </Rows>
   );
-}
-
-function BoxWrapper({ children }: { children: React.ReactNode }) {
-  return <Rows spacing="1u">{children}</Rows>;
 }

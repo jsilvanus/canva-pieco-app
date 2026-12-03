@@ -13,7 +13,7 @@ import type {
 import { CONFIG } from "../../config.mjs";
 import { createGoLiveList, pushContent, waitForTask, pushCanvaGraphic } from "../../services/gateway-api.mjs";
 import { publishLeafletToSipsi } from "../../services/sipsi-api.mjs";
-import { reportValopankkiExport } from "../../services/valopankki-api.mjs";
+import { exportDesignToValopankki, getTrackedDesignAssets, reportValopankkiExport } from "../../services/valopankki-api.mjs";
 import { renderInCanva } from "../../app/mount";
 import { getTargets, targetById, validatePublishSettings, decodePublishRef, buildPushPayload } from "../publish-targets.mjs";
 import type { Target } from "../publish-targets.mjs";
@@ -124,6 +124,60 @@ async function publishContent({ outputMedia, outputType, publishRef }: PublishCo
     );
   }
 
+  if (target?.kind === "valopankki") {
+    const settings = { ...decodePublishRef(publishRef), targetId: outputType.id };
+    const check = validatePublishSettings(settings);
+    if (check.validityState !== "valid") {
+      return {
+        status: "app_error",
+        message: `Publish settings are incomplete: ${check.errors.join(", ")}.`,
+        appDefinedPayload: check.errors.join(","),
+      };
+    }
+    const files = outputMedia.flatMap((media) => media.files ?? []);
+    if (files.length === 0) {
+      return { status: "app_error", message: "No image or video was exported from Canva." };
+    }
+    try {
+      const trackedIds = getTrackedDesignAssets(settings.designId || "").map((a) => a.id);
+      const usedAssetIds = Array.from(new Set([...(settings.valopankki?.usedAssetIds ?? []), ...trackedIds]));
+      let lastAssetId: string | undefined;
+      for (let index = 0; index < files.length; index += 1) {
+        const file = files[index];
+        const title =
+          files.length > 1
+            ? `${String(settings.name ?? "Canva Design")} — ${index + 1}`
+            : String(settings.name ?? "Canva Design");
+        const mediaType = /\.(mp4|mov|webm)(\?|$)/i.test(file.url) ? "video" : "image";
+        const created = await exportDesignToValopankki(
+          {
+            title,
+            fileUrl: file.url,
+            mediaType,
+            canvaDesignId: settings.designId,
+            collectionId: settings.valopankki?.collectionId || undefined,
+            isPrivate: Boolean(settings.valopankki?.isPrivate),
+            usageChannels: settings.valopankki?.usageChannels ?? ["Print", "SoMe"],
+            designerName: settings.valopankki?.designerName,
+            usesPhotos: Boolean(settings.valopankki?.usesPhotos),
+            photographerName: settings.valopankki?.photographerName,
+            usedAssetIds,
+          },
+          { valopankkiUrl: settings.valopankki?.valopankkiUrl || undefined },
+        );
+        if (created?.id) lastAssetId = created.id;
+      }
+      return { status: "completed", externalId: lastAssetId };
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      return {
+        status: "app_error",
+        message: `Could not export design to Valopankki: ${detail}`,
+        appDefinedPayload: detail.slice(0, 300),
+      };
+    }
+  }
+
   if (target?.kind === "print" || target?.category === "print") {
     const settings = { ...decodePublishRef(publishRef), targetId: outputType.id };
     const check = validatePublishSettings(settings, { discoveredTargets });
@@ -147,6 +201,8 @@ async function publishContent({ outputMedia, outputType, publishRef }: PublishCo
         title: String(settings.name ?? "Esite"),
         description: String(settings.print?.description ?? ""),
         sides: settings.print?.sides || (settings.print?.folded ? "two-sided-short-edge" : "one-sided"),
+        enableOn: settings.print?.enableOn || null,
+        disableOn: settings.print?.disableOn || null,
         pdfUrl: files[0].url,
         leafletId: settings.print?.leafletId ?? null,
       });

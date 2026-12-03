@@ -1,18 +1,23 @@
 import { useCallback, useEffect, useState } from "react";
 import { useIntl } from "react-intl";
-import { Alert, Badge, Button, Checkbox, Columns, Column, DateInput, FormField, Rows, Text, TextInput, Title } from "@canva/app-ui-kit";
+import { Alert, Badge, Box, Button, Checkbox, Columns, Column, DateInput, FormField, Rows, Select, Text, TextInput, Title } from "@canva/app-ui-kit";
 import type { DateObj } from "@canva/app-ui-kit";
 import type { OutputType, RenderSettingsUiRequest, SettingsUiContext } from "@canva/intents/content";
 import { BUILD_VERSION } from "../../build-version.mjs";
 import { CONFIG } from "../../config.mjs";
 import { loadAccount, signIn, signOut } from "../../services/auth.mjs";
 import type { Account } from "../../services/auth.mjs";
+import { loadConnectionSummary } from "../../services/connection-status.mjs";
+import type { ConnectionItem } from "../../services/connection-status.mjs";
+import { ConnectionIndicator } from "../../app/connection_indicator";
 import { decodeDesignIdFromToken, readCachedDesignPageText, readDesignPageText } from "../../services/canva-sdk.mjs";
 import type { DesignPageText } from "../../services/canva-sdk.mjs";
 import { clearOverwriteTarget, getOverwriteTarget } from "../../services/gateway-api.mjs";
 import type { OverwriteTarget } from "../../services/gateway-api.mjs";
-import { listDiscoveredExportTargets } from "../../services/pi-discovery.mjs";
-import type { DiscoveredExportTarget } from "../../services/pi-discovery.d.mts";
+import { listDiscoveredExportTargets, listValopankkiInstances } from "../../services/pi-discovery.mjs";
+import type { DiscoveredExportTarget, ValopankkiInstance } from "../../services/pi-discovery.d.mts";
+import { listValopankkiCollections, getTrackedDesignAssets } from "../../services/valopankki-api.mjs";
+import type { TrackedDesignAsset, ValopankkiCollection } from "../../services/valopankki-api.d.mts";
 import { listScreens, listViews } from "../../services/signage-api.mjs";
 import { decodePublishRef, encodePublishRef, targetById, validatePublishSettings } from "../publish-targets.mjs";
 import type { PublishSettingsData, SignageSettings } from "../publish-targets.mjs";
@@ -88,10 +93,22 @@ export function SettingsUi({ invocationContext, updatePublishSettings, registerO
   const [overwriteTarget, setOverwriteTargetState] = useState<OverwriteTarget | null>(() => getOverwriteTarget());
   const [designPageText, setDesignPageText] = useState<DesignPageText | null>(() => readCachedDesignPageText());
   const [discoveredTargets, setDiscoveredTargets] = useState<DiscoveredExportTarget[]>([]);
+  const [valopankkiInstances, setValopankkiInstances] = useState<ValopankkiInstance[]>([]);
+  const [valopankkiCollections, setValopankkiCollections] = useState<ValopankkiCollection[]>([]);
+  const [trackedValopankkiAssets, setTrackedValopankkiAssets] = useState<TrackedDesignAsset[]>([]);
+  const [connections, setConnections] = useState<ConnectionItem[]>([
+    { key: "pi", symbol: "🖥", label: "Pi Library", count: 0, connected: false },
+    { key: "screens", symbol: "📺", label: "Info screens (Sissi)", count: 0, connected: false },
+    { key: "views", symbol: "🌐", label: "Web views (Sissi)", count: 0, connected: false },
+    { key: "print", symbol: "🖨", label: "Print service (SiPSi)", count: 0, connected: false },
+  ]);
 
   useEffect(() => {
     void listDiscoveredExportTargets()
       .then((list) => setDiscoveredTargets(list))
+      .catch(() => {});
+    void loadConnectionSummary({ intent: "publish" })
+      .then((items) => setConnections(items))
       .catch(() => {});
   }, []);
 
@@ -100,7 +117,36 @@ export function SettingsUi({ invocationContext, updatePublishSettings, registerO
   const isSignage = isSignageTarget(target);
   const isView = target?.kind === "signage-view";
   const isPrint = target?.kind === "print" || target?.category === "print";
+  const isValopankki = target?.kind === "valopankki";
   const isGraphics = target?.id === "pigraphics-stream";
+
+  useEffect(() => {
+    if (!isValopankki) return;
+    void listValopankkiInstances()
+      .then((list) => setValopankkiInstances(list))
+      .catch(() => {});
+  }, [isValopankki]);
+
+  useEffect(() => {
+    if (!isValopankki) return;
+    const url = settings.valopankki?.valopankkiUrl || valopankkiInstances[0]?.endpoint_url || CONFIG.valopankkiUrl;
+    void listValopankkiCollections({ valopankkiUrl: url })
+      .then((cols) => setValopankkiCollections(cols))
+      .catch(() => setValopankkiCollections([]));
+  }, [isValopankki, settings.valopankki?.valopankkiUrl, valopankkiInstances]);
+
+  useEffect(() => {
+    if (!isValopankki) return;
+    const tracked = getTrackedDesignAssets(designId || "");
+    setTrackedValopankkiAssets(tracked);
+    if (tracked.length > 0) {
+      const ids = tracked.map((a) => a.id);
+      setSettings((prev) => ({
+        ...prev,
+        valopankki: { ...prev.valopankki, usedAssetIds: ids },
+      }));
+    }
+  }, [isValopankki, designId]);
 
   const refreshAccount = useCallback(async () => {
     setAccount(await loadAccount());
@@ -257,39 +303,15 @@ export function SettingsUi({ invocationContext, updatePublishSettings, registerO
         {intl.formatMessage({ defaultMessage: "Build v{version}", description: "Small developer build version label" }, { version: BUILD_VERSION })}
       </Text>
 
-      {account.state !== "off" && (
-        <Rows spacing="1u">
-          {account.state === "signed-out" ? (
-            <Button variant="secondary" onClick={onSignIn} loading={signingIn} disabled={signingIn} stretch>
-              {CONFIG.signInLabel || intl.formatMessage({ defaultMessage: "Kirjaudu Tunnuksella", description: "Opens the church sign-in window" })}
-            </Button>
-          ) : (
-            <Columns spacing="1u" alignY="center">
-              <Column>
-                <Text size="small">
-                  {account.name
-                    ? intl.formatMessage({ defaultMessage: "Signed in as {name}", description: "Shows the signed-in person" }, { name: account.name })
-                    : intl.formatMessage({ defaultMessage: "Signed in", description: "Shows that a person is signed in" })}
-                </Text>
-              </Column>
-              <Column width="content">
-                <Button variant="tertiary" onClick={onSignOut}>
-                  {intl.formatMessage({ defaultMessage: "Sign out", description: "Signs the person out of the church account" })}
-                </Button>
-              </Column>
-            </Columns>
-          )}
-          {account.state === "no-access" && !isSignage && (
-            <Alert tone="warn">
-              {intl.formatMessage({ defaultMessage: "Your account has no access to this app. Ask the church admin to add you to a group.", description: "Shown when the signed-in person has no rights" })}
-            </Alert>
-          )}
-          {authError && (
-            <Alert tone="critical" onDismiss={() => setAuthError(null)}>
-              {authError}
-            </Alert>
-          )}
-        </Rows>
+      {account.state === "no-access" && !isSignage && (
+        <Alert tone="warn">
+          {intl.formatMessage({ defaultMessage: "Your account has no access to this app. Ask the church admin to add you to a group.", description: "Shown when the signed-in person has no rights" })}
+        </Alert>
+      )}
+      {authError && (
+        <Alert tone="critical" onDismiss={() => setAuthError(null)}>
+          {authError}
+        </Alert>
       )}
 
       <FormField
@@ -410,6 +432,108 @@ export function SettingsUi({ invocationContext, updatePublishSettings, registerO
           onRetryScreens={() => void loadScreens()}
           onChange={updateSignage}
         />
+      ) : isValopankki ? (
+        <Rows spacing="1.5u">
+          {valopankkiInstances.length > 0 && (
+            <FormField
+              label={intl.formatMessage({ defaultMessage: "Valopankki library", description: "Target Valopankki library selector" })}
+              value={settings.valopankki?.valopankkiUrl || valopankkiInstances[0]?.endpoint_url || ""}
+              control={(props) => (
+                <Select
+                  {...props}
+                  stretch
+                  onChange={(valopankkiUrl) => update({ valopankki: { ...settings.valopankki, valopankkiUrl, collectionId: undefined } })}
+                  options={valopankkiInstances.map((inst) => ({
+                    value: inst.endpoint_url || inst.url,
+                    label: inst.venue ? `${inst.name} (${inst.venue})` : inst.name,
+                  }))}
+                />
+              )}
+            />
+          )}
+          <FormField
+            label={intl.formatMessage({ defaultMessage: "Collection", description: "Target Valopankki collection selector" })}
+            labelMarker="optional"
+            value={settings.valopankki?.collectionId ?? ""}
+            control={(props) => (
+              <Select
+                {...props}
+                stretch
+                onChange={(collectionId) => {
+                  const col = valopankkiCollections.find((c) => c.id === collectionId);
+                  const colIsPrivate = Boolean(col?.isPrivate || col?.type === "personal" || col?.type === "private");
+                  update({
+                    valopankki: {
+                      ...settings.valopankki,
+                      collectionId: collectionId || undefined,
+                      ...(colIsPrivate ? { isPrivate: true } : {}),
+                    },
+                  });
+                }}
+                options={[
+                  { value: "", label: intl.formatMessage({ defaultMessage: "Default / Unassigned", description: "No specific collection" }) },
+                  ...valopankkiCollections.map((c) => ({
+                    value: c.id,
+                    label: c.isPrivate || c.type === "personal" ? `${c.name} (Yksityinen)` : c.name,
+                  })),
+                ]}
+              />
+            )}
+          />
+          <FormField
+            label={intl.formatMessage({ defaultMessage: "Who made the design?", description: "Designer name for Valopankki export" })}
+            value={settings.valopankki?.designerName ?? ""}
+            error={showErrors && errors.includes("designerName")}
+            control={(props) => (
+              <TextInput
+                {...props}
+                placeholder={intl.formatMessage({ defaultMessage: "Name of designer or team", description: "Designer name placeholder" })}
+                onChange={(designerName) => update({ valopankki: { ...settings.valopankki, designerName } })}
+              />
+            )}
+          />
+          <Checkbox
+            label={intl.formatMessage({
+              defaultMessage: "Uses photos (specify photographer)",
+              description: "Toggle if exported design uses photos",
+            })}
+            checked={Boolean(settings.valopankki?.usesPhotos)}
+            onChange={(_, checked) => update({ valopankki: { ...settings.valopankki, usesPhotos: checked } })}
+          />
+          {settings.valopankki?.usesPhotos && (
+            <FormField
+              label={intl.formatMessage({ defaultMessage: "Who took the photos?", description: "Photographer name for Valopankki export" })}
+              value={settings.valopankki?.photographerName ?? ""}
+              error={showErrors && errors.includes("photographerName")}
+              control={(props) => (
+                <TextInput
+                  {...props}
+                  placeholder={intl.formatMessage({ defaultMessage: "Photographer name(s)", description: "Photographer placeholder" })}
+                  onChange={(photographerName) => update({ valopankki: { ...settings.valopankki, photographerName } })}
+                />
+              )}
+            />
+          )}
+          <Checkbox
+            label={intl.formatMessage({
+              defaultMessage: "Private (Yksityinen) — visible only in your private collection",
+              description: "Private collection toggle when exporting to Valopankki",
+            })}
+            checked={Boolean(settings.valopankki?.isPrivate)}
+            onChange={(_, checked) => update({ valopankki: { ...settings.valopankki, isPrivate: checked } })}
+          />
+          {trackedValopankkiAssets.length > 0 && (
+            <Alert tone="info">
+              {intl.formatMessage(
+                {
+                  defaultMessage: "{count} Valopankki asset(s) used in this design will be linked for downstream usage reporting.",
+                  description: "Info notice showing tracked Valopankki assets linked to export",
+                },
+                { count: trackedValopankkiAssets.length },
+              )}
+            </Alert>
+          )}
+        </Rows>
       ) : isPrint ? (
         <Rows spacing="1.5u">
           <FormField
@@ -443,6 +567,37 @@ export function SettingsUi({ invocationContext, updatePublishSettings, registerO
               })
             }
           />
+          <Columns spacing="1u">
+            <Column>
+              <FormField
+                label={intl.formatMessage({ defaultMessage: "Enable on", description: "Optional start date for SiPSi leaflet" })}
+                labelMarker="optional"
+                value={fromIso(settings.print?.enableOn)}
+                error={showErrors && errors.includes("schedule")}
+                control={(props) => (
+                  <DateInput
+                    {...props}
+                    onChange={(d?: DateObj) => update({ print: { ...settings.print, enableOn: toIso(d) || undefined } })}
+                  />
+                )}
+              />
+            </Column>
+            <Column>
+              <FormField
+                label={intl.formatMessage({ defaultMessage: "Disable on", description: "Optional end date for SiPSi leaflet" })}
+                labelMarker="optional"
+                value={fromIso(settings.print?.disableOn)}
+                error={showErrors && errors.includes("schedule")}
+                control={(props) => (
+                  <DateInput
+                    {...props}
+                    min={fromIso(settings.print?.enableOn)}
+                    onChange={(d?: DateObj) => update({ print: { ...settings.print, disableOn: toIso(d) || undefined } })}
+                  />
+                )}
+              />
+            </Column>
+          </Columns>
         </Rows>
       ) : (
         <Columns spacing="1u">
@@ -480,6 +635,18 @@ export function SettingsUi({ invocationContext, updatePublishSettings, registerO
           onChange={(_, checked) => update({ permanent: checked })}
         />
       )}
+
+      <Box paddingTop="1u">
+        <ConnectionIndicator
+          connections={connections}
+          placement="bottom-left"
+          account={account}
+          signingIn={signingIn}
+          signInLabel={CONFIG.signInLabel}
+          onSignIn={() => void onSignIn()}
+          onSignOut={() => void onSignOut()}
+        />
+      </Box>
     </Rows>
   );
 }

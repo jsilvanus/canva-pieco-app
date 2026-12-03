@@ -21,6 +21,7 @@ export type AnnoDailyLectionary = {
   morning?: AnnoPrayerHour;
   noon?: AnnoPrayerHour;
   evening?: AnnoPrayerHour;
+  endOfDay?: AnnoPrayerHour;
   nextDayFirstVespers?: AnnoPrayerHour;
   dayPsalm?: AnnoPassage[];
   weekPsalm?: AnnoPassage[];
@@ -59,12 +60,26 @@ export type AnnoDay = {
   psalm?: {
     antiphon?: string | null;
     antiphonReference?: string | null;
+    alternativeAntiphons?: string[];
     text?: string | null;
     reference?: string | null;
+    gloriaPatri?: boolean;
+    alternativePsalm?: { reference?: string | null; text?: string | null } | null;
   } | null;
-  hallelujah?: { text?: string | null; reference?: string | null } | null;
-  psalmVerse?: { text?: string | null; reference?: string | null } | null;
+  hallelujah?: { text?: string | null; reference?: string | null; alternatives?: Array<{ text?: string | null; reference?: string | null }> } | null;
+  psalmVerse?: { text?: string | null; reference?: string | null; alternatives?: Array<{ text?: string | null; reference?: string | null }> } | null;
   prayers?: Array<{ number: number; text: string }>;
+  propers?: {
+    prefaatio?: { title: string; period: string; text: string } | null;
+    kyrieLitania?: { season: string; slug: string; texts: string[] } | null;
+    kertosae?: {
+      number: number;
+      title: string;
+      occasion: string;
+      alternatives?: Array<{ text?: string; title?: string; occasion?: string } | string>;
+    } | null;
+    postCommunionPrayer?: { season: string; slug: string; texts: string[] } | null;
+  } | null;
   dailyLectionary?: AnnoDailyLectionary | null;
 };
 
@@ -111,13 +126,19 @@ export const LITURGICAL_COLOR_HEX: Readonly<Record<string, string>>;
 export function liturgicalColorHex(colorName: string | null | undefined): string;
 export function todayIso(now?: Date): string;
 export function nextSundayIso(fromIso?: string): string;
+export function prevSundayIso(fromIso?: string): string;
+export type AnnoDayMode = "prevSunday" | "selected" | "nextSunday";
+export function resolveEffectiveDate(dateIso: string, mode?: AnnoDayMode): string;
+export const GLORIA_PATRI_TEXT: string;
+export function isLentPeriod(resolved: AnnoResolvedDate | null | undefined, activeDay: AnnoDay | null | undefined): boolean;
+export function resolveGloriaPatri(resolved: AnnoResolvedDate | null | undefined, activeDay: AnnoDay | null | undefined): string;
 export class AnnoApiError extends Error {
   code: string;
   status: number;
   userMessage: string;
 }
-export function getToday(opts?: { cycles?: boolean; baseUrl?: string; fetch?: typeof fetch; signal?: AbortSignal }): Promise<AnnoResolvedDate>;
-export function getDate(dateIso: string, opts?: { cycles?: boolean; baseUrl?: string; fetch?: typeof fetch; signal?: AbortSignal }): Promise<AnnoResolvedDate>;
-export function getDateLectionary(dateIso: string, opts?: { day?: string; baseUrl?: string; fetch?: typeof fetch; signal?: AbortSignal }): Promise<{ date: string; day: { name: string; slug: string; type: string }; lectionary: AnnoDailyLectionary | null }>;
+export function getToday(opts?: { cycles?: boolean; local?: boolean; baseUrl?: string; fetch?: typeof fetch; signal?: AbortSignal }): Promise<AnnoResolvedDate>;
+export function getDate(dateIso: string, opts?: { cycles?: boolean; local?: boolean; baseUrl?: string; fetch?: typeof fetch; signal?: AbortSignal }): Promise<AnnoResolvedDate>;
+export function getDateLectionary(dateIso: string, opts?: { day?: string; local?: boolean; baseUrl?: string; fetch?: typeof fetch; signal?: AbortSignal }): Promise<{ date: string; day: { name: string; slug: string; type: string }; lectionary: AnnoDailyLectionary | null }>;
 export function getYearCalendar(year: number, opts?: { baseUrl?: string; fetch?: typeof fetch; signal?: AbortSignal }): Promise<AnnoCalendarResponse>;
 export function getUpcomingSundays(startIso: string, endIso: string, opts?: { maxRows?: number; concurrency?: number; baseUrl?: string; fetch?: typeof fetch; signal?: AbortSignal }): Promise<AnnoResolvedDate[]>;

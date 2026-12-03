@@ -30,11 +30,14 @@ export function pushContent(args: {
 }): Promise<Task>;
 
 export type OverwriteTarget = {
-  itemId: string;
+  itemId?: string;
   title: string;
   designId?: string;
   gatewayUrl?: string;
   useAt?: string | string[] | null;
+  targetKind?: "piprogram" | "signage" | "signage-view";
+  screenId?: string;
+  targetDate?: string;
 };
 
 export function getOverwriteTarget(): OverwriteTarget | null;

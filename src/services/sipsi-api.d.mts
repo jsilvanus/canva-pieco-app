@@ -12,18 +12,34 @@ export type SipsiLeaflet = {
   description: string;
   hasPdf: boolean;
   sizeBytes: number | null;
+  pageCount?: number | null;
   sides: SipsiSides;
+  enableOn: string | null;
+  disableOn: string | null;
+  isActive: boolean;
+  designId?: string | null;
+  thumbnailUrl?: string | null;
+  pdfUrl?: string | null;
   createdAt: string;
   updatedAt: string;
 };
 
 export function resolveLeafletsUrl(baseUrl: string): string;
+export function listSipsiLeaflets(opts?: {
+  baseUrl?: string | null;
+  includeInactive?: boolean;
+  q?: string;
+  fetch?: typeof fetch;
+}): Promise<SipsiLeaflet[]>;
 
 export function publishLeafletToSipsi(args: {
   baseUrl: string;
   title: string;
   description?: string;
   sides?: SipsiSides;
+  enableOn?: string | null;
+  disableOn?: string | null;
+  designId?: string | null;
   pdfUrl: string;
   leafletId?: string | null;
   fetch?: typeof fetch;

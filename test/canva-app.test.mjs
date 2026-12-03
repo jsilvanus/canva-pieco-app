@@ -367,3 +367,69 @@ test("createGoLiveList posts the steps to the Canva action list route and return
   assert.equal(seen[0].method, "POST");
   assert.equal(seen[0].body.steps.length, 5);
 });
+
+test("anno-api prevSundayIso, nextSundayIso, and resolveEffectiveDate navigate Sundays around any date", async () => {
+  const { prevSundayIso, nextSundayIso, resolveEffectiveDate } = await import("../src/services/anno-api.mjs");
+  // 2026-12-02 is Wednesday
+  assert.equal(prevSundayIso("2026-12-02"), "2026-11-29");
+  assert.equal(nextSundayIso("2026-12-02"), "2026-12-06");
+  assert.equal(resolveEffectiveDate("2026-12-02", "prevSunday"), "2026-11-29");
+  assert.equal(resolveEffectiveDate("2026-12-02", "selected"), "2026-12-02");
+  assert.equal(resolveEffectiveDate("2026-12-02", "nextSunday"), "2026-12-06");
+  // On a Sunday, prev goes -7 days and next goes +7 days
+  assert.equal(prevSundayIso("2026-11-29"), "2026-11-22");
+  assert.equal(nextSundayIso("2026-11-29"), "2026-12-06");
+});
+
+test("anno-api resolveGloriaPatri returns empty string during Lent and text otherwise", async () => {
+  const { resolveGloriaPatri, GLORIA_PATRI_TEXT } = await import("../src/services/anno-api.mjs");
+  assert.equal(
+    resolveGloriaPatri({ period: "Adventtiaika", liturgy: { gloriaPatri: true } }, { period: "Adventtiaika" }),
+    GLORIA_PATRI_TEXT,
+  );
+  assert.equal(
+    resolveGloriaPatri({ period: "Paastonaika", liturgy: { gloriaPatri: true } }, { period: "Paastonaika" }),
+    "",
+  );
+  assert.equal(
+    resolveGloriaPatri({ period: "Adventtiaika", liturgy: { gloriaPatri: false } }, { period: "Adventtiaika" }),
+    "",
+  );
+});
+
+test("anno-api getDate sends local=true and uses localAnnoUrl when configured", async () => {
+  const { getDate } = await import("../src/services/anno-api.mjs");
+  const { isLocalAnnoService } = await import("../src/services/pi-discovery.mjs");
+  assert.equal(isLocalAnnoService({ type: "anno-api", capabilities: ["church_year", "local_texts"] }), true);
+  assert.equal(isLocalAnnoService({ type: "anno-api", metadata: { source: "local" } }), true);
+  assert.equal(isLocalAnnoService({ type: "anno-api", capabilities: ["church_year", "official_texts"] }), false);
+
+  const calls = [];
+  const fakeFetch = async (url) => {
+    calls.push(url);
+    return new Response(JSON.stringify({ date: "2026-12-02", holyDay: null, additionalServices: [], weekdayMaterial: null, liturgicalColor: null }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+  await getDate("2026-12-02", { local: true, baseUrl: "https://local.example/vuosi", fetch: fakeFetch });
+  assert.equal(calls[0], "https://local.example/vuosi/api/v1/date/2026-12-02?cycles=false&local=true");
+});
+
+test("date_filter_utils matchesDateFilter handles start/end datetimes and permanentOnly", async () => {
+  const { EMPTY_DATE_FILTER, isDateFilterActive, matchesDateFilter } = await import("../src/app/date_filter_utils.mjs");
+  assert.equal(isDateFilterActive(EMPTY_DATE_FILTER), false);
+  assert.equal(isDateFilterActive({ start: "2026-11-29T00:00", end: "", permanentOnly: false }), true);
+  assert.equal(isDateFilterActive({ start: "", end: "", permanentOnly: true }), true);
+
+  // Permanent-only matches only undated items
+  assert.equal(matchesDateFilter([], { start: "", end: "", permanentOnly: true }), true);
+  assert.equal(matchesDateFilter(["2026-11-29"], { start: "", end: "", permanentOnly: true }), false);
+
+  // Range matching with date and datetime
+  const range = { start: "2026-11-29T09:00", end: "2026-11-30T12:00", permanentOnly: false };
+  assert.equal(matchesDateFilter(["2026-11-29"], range), true);
+  assert.equal(matchesDateFilter(["2026-11-30T10:00"], range), true);
+  assert.equal(matchesDateFilter(["2026-12-01T10:00"], range), false);
+  assert.equal(matchesDateFilter([], range), false);
+});

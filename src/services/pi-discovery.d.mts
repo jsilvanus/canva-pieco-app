@@ -108,8 +108,11 @@ export interface DiscoveryCatalog {
   annoServices: DiscoveredService[];
   saarnavideoServices: DiscoveredService[];
   printServices: DiscoveredService[];
+  eventsServices: DiscoveredService[];
   all: DiscoveredService[];
 }
+
+export function isLocalAnnoService(service: Partial<DiscoveredService> | null | undefined): boolean;
 
 export function discoverAllServices(options?: {
   discoveryUrl?: string;

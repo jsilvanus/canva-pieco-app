@@ -2,20 +2,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 import {
   Alert,
-  Badge,
   Box,
   Button,
-  Columns,
-  Column,
   ProgressBar,
   Rows,
   SegmentedControl,
   Text,
-  Title,
 } from "@canva/app-ui-kit";
-import { BUILD_VERSION } from "../build-version.mjs";
 import { CONFIG } from "../config.mjs";
-import { getGatewayStatus } from "../services/gateway-api.mjs";
+import { loadConnectionSummary } from "../services/connection-status.mjs";
+import type { ConnectionItem } from "../services/connection-status.mjs";
 import { readDesignPageText } from "../services/canva-sdk.mjs";
 import { loadAccount, signIn, signOut } from "../services/auth.mjs";
 import type { Account } from "../services/auth.mjs";
@@ -25,21 +21,33 @@ import { PiProgramLibraryView } from "./piprogram_library_view";
 import { ValopankkiView } from "./valopankki_view";
 import { EventsView } from "./events_view";
 import { SettingsForm } from "./settings_form";
+import { ConnectionIndicator } from "./connection_indicator";
 
 const HEALTH_INTERVAL_MS = 15000;
 
 export type AppCollectionMode = "kirkkovuosi" | "piprogram" | "valopankki" | "events";
 
 /** The design panel: 3 church collections (Kirkkovuosi, PiProgram, Valopankki). */
-export function App() {
+export function App({
+  initialCollection = "kirkkovuosi",
+  initialShowSettings = false,
+}: {
+  initialCollection?: AppCollectionMode;
+  initialShowSettings?: boolean;
+} = {}) {
   const intl = useIntl();
-  const [collection, setCollection] = useState<AppCollectionMode>("kirkkovuosi");
-  const [gatewayStatus, setGatewayStatus] = useState<"online" | "simulated" | "offline" | "checking">("checking");
+  const [collection, setCollection] = useState<AppCollectionMode>(initialCollection);
+  const [connections, setConnections] = useState<ConnectionItem[]>([
+    { key: "pi", symbol: "🖥", label: "Pi Library", count: 0, connected: false },
+    { key: "events", symbol: "📅", label: "Events (Katrina)", count: 0, connected: false },
+    { key: "anno", symbol: "⛪", label: "Church Year (Anno)", count: 0, connected: false },
+    { key: "valopankki", symbol: "🖼", label: "Valopankki", count: 0, connected: false },
+  ]);
   const [notice, setNotice] = useState<{ message: string; tone: NoticeTone } | null>(null);
   const [progress, setProgress] = useState<{ percent: number; label: string } | null>(null);
   const [account, setAccount] = useState<Account>({ state: "off", name: "", rights: [], canWrite: true, canOperate: true });
   const [signingIn, setSigningIn] = useState(false);
-  const [showSettings, setShowSettings] = useState(false);
+  const [showSettings, setShowSettings] = useState(initialShowSettings);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const notify = useCallback((message: string, tone: NoticeTone = "info", durationMs = 4000) => {
@@ -53,20 +61,20 @@ export function App() {
   }, []);
   const clearProgress = useCallback(() => setProgress(null), []);
 
-  const checkGatewayHealth = useCallback(async () => {
+  const checkConnections = useCallback(async () => {
     try {
-      const res = await getGatewayStatus("pipgm1");
-      setGatewayStatus(res.isSimulated ? "simulated" : "online");
+      const items = await loadConnectionSummary({ intent: "design" });
+      setConnections(items);
     } catch {
-      setGatewayStatus("offline");
+      // Keep previous connection state
     }
   }, []);
 
   useEffect(() => {
-    void checkGatewayHealth();
-    const timer = setInterval(checkGatewayHealth, HEALTH_INTERVAL_MS);
+    void checkConnections();
+    const timer = setInterval(checkConnections, HEALTH_INTERVAL_MS);
     return () => clearInterval(timer);
-  }, [checkGatewayHealth]);
+  }, [checkConnections]);
 
   const refreshAccount = useCallback(async () => {
     setAccount(await loadAccount());
@@ -85,7 +93,7 @@ export function App() {
       const done = await signIn();
       if (!done) notify(intl.formatMessage({ defaultMessage: "Sign-in was cancelled.", description: "Notice when the person closes the sign-in window" }));
       await refreshAccount();
-      await checkGatewayHealth();
+      await checkConnections();
     } catch (err) {
       notify(err instanceof Error ? err.message : String(err), "critical", 8000);
     } finally {
@@ -102,15 +110,6 @@ export function App() {
     await refreshAccount();
   };
 
-  const statusBadge = (
-    {
-      online: { tone: "positive", text: intl.formatMessage({ defaultMessage: "Connected", description: "Badge when the church gateway answers" }) },
-      simulated: { tone: "warn", text: intl.formatMessage({ defaultMessage: "Simulated", description: "Badge when the gateway runs in simulation mode" }) },
-      offline: { tone: "critical", text: intl.formatMessage({ defaultMessage: "Offline", description: "Badge when the church gateway cannot be reached" }) },
-      checking: { tone: "info", text: intl.formatMessage({ defaultMessage: "Checking…", description: "Badge while the gateway status is being checked" }) },
-    } as const
-  )[gatewayStatus];
-
   const shared = {
     notify,
     showProgress,
@@ -123,31 +122,57 @@ export function App() {
   return (
     <Box padding="2u">
       <Rows spacing="2u">
-        <Rows spacing="1u">
-          <Columns spacing="1u" alignY="center">
-            <Column>
-              <Text size="small" tone="tertiary">
-                {intl.formatMessage({ defaultMessage: "Build v{version}", description: "Small developer build version label" }, { version: BUILD_VERSION })}
-              </Text>
-            </Column>
-            <Column width="content">
-              <Button variant="tertiary" size="small" onClick={() => setShowSettings(!showSettings)}>
-                {showSettings
-                  ? intl.formatMessage({ defaultMessage: "Close", description: "Close settings" })
-                  : intl.formatMessage({ defaultMessage: "Settings", description: "Open settings" })}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: "6px",
+          }}
+        >
+          <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>
+            {showSettings ? (
+              <Button variant="tertiary" size="small" onClick={() => setShowSettings(false)}>
+                {intl.formatMessage({ defaultMessage: "Close", description: "Close settings" })}
               </Button>
-            </Column>
-          </Columns>
-
-          <Columns spacing="1u" alignY="center">
-            <Column>
-              <Title size="small">{CONFIG.appName}</Title>
-            </Column>
-            <Column width="content">
-              <Badge tone={statusBadge.tone} text={statusBadge.text} tooltipLabel={CONFIG.gatewayUrl} />
-            </Column>
-          </Columns>
-        </Rows>
+            ) : (
+              <Button
+                variant="tertiary"
+                size="small"
+                ariaLabel={intl.formatMessage({ defaultMessage: "Settings", description: "Open settings" })}
+                icon={() => (
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <circle cx="12" cy="12" r="3" />
+                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09c-.658.003-1.25.396-1.51 1Z" />
+                  </svg>
+                )}
+                onClick={() => setShowSettings(true)}
+              />
+            )}
+          </div>
+          <div style={{ marginLeft: "auto", flexShrink: 0 }}>
+            <ConnectionIndicator
+              connections={connections}
+              placement="top-right"
+              account={account}
+              signingIn={signingIn}
+              signInLabel={CONFIG.signInLabel}
+              onSignIn={() => void onSignIn()}
+              onSignOut={() => void onSignOut()}
+            />
+          </div>
+        </div>
 
         {showSettings ? (
           <Box padding="1.5u" background="neutralSubtle">
@@ -155,41 +180,17 @@ export function App() {
               onClose={() => setShowSettings(false)}
               onSaved={() => {
                 setShowSettings(false);
-                void checkGatewayHealth();
+                void checkConnections();
                 notify(intl.formatMessage({ defaultMessage: "Settings saved.", description: "Settings saved confirmation" }), "positive");
               }}
             />
           </Box>
         ) : (
           <>
-            {account.state !== "off" && (
-              <Rows spacing="1u">
-                {account.state !== "signed-out" ? (
-                  <Columns spacing="1u" alignY="center">
-                    <Column>
-                      <Text size="small">
-                        {account.name
-                          ? intl.formatMessage({ defaultMessage: "Signed in as {name}", description: "Shows the signed-in person" }, { name: account.name })
-                          : intl.formatMessage({ defaultMessage: "Signed in", description: "Shows that a person is signed in" })}
-                      </Text>
-                    </Column>
-                    <Column width="content">
-                      <Button variant="tertiary" onClick={onSignOut}>
-                        {intl.formatMessage({ defaultMessage: "Sign out", description: "Signs the person out of the church account" })}
-                      </Button>
-                    </Column>
-                  </Columns>
-                ) : (
-                  <Button variant="secondary" onClick={onSignIn} loading={signingIn} disabled={signingIn} stretch>
-                    {CONFIG.signInLabel || intl.formatMessage({ defaultMessage: "Kirjaudu Tunnuksella", description: "Opens the church sign-in window" })}
-                  </Button>
-                )}
-                {account.state === "no-access" && (
-                  <Alert tone="warn">
-                    {intl.formatMessage({ defaultMessage: "Your account has no access to this app. Ask the church admin to add you to a group.", description: "Shown when the signed-in person has no rights" })}
-                  </Alert>
-                )}
-              </Rows>
+            {account.state === "no-access" && (
+              <Alert tone="warn">
+                {intl.formatMessage({ defaultMessage: "Your account has no access to this app. Ask the church admin to add you to a group.", description: "Shown when the signed-in person has no rights" })}
+              </Alert>
             )}
 
             {notice && (
@@ -204,19 +205,19 @@ export function App() {
               options={[
                 {
                   value: "kirkkovuosi",
-                  label: intl.formatMessage({ defaultMessage: "Kirkkovuosi", description: "Church year lectionary collection" }),
-                },
-                {
-                  value: "piprogram",
-                  label: intl.formatMessage({ defaultMessage: "Pi Ecosystem", description: "Pi Ecosystem items, decks, and venues collection" }),
-                },
-                {
-                  value: "valopankki",
-                  label: intl.formatMessage({ defaultMessage: "Valopankki", description: "Valopankki media and branding collection" }),
+                  label: intl.formatMessage({ defaultMessage: "Sana", description: "Church year lectionary collection" }),
                 },
                 {
                   value: "events",
-                  label: intl.formatMessage({ defaultMessage: "Tapahtumat", description: "Events and calendar collection" }),
+                  label: intl.formatMessage({ defaultMessage: "Tapahtuma", description: "Events and calendar collection" }),
+                },
+                {
+                  value: "valopankki",
+                  label: intl.formatMessage({ defaultMessage: "Kirjasto", description: "Valopankki media and branding collection" }),
+                },
+                {
+                  value: "piprogram",
+                  label: intl.formatMessage({ defaultMessage: "Aktiivinen", description: "Active systems and deployments collection" }),
                 },
               ]}
             />

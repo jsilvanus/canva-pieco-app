@@ -731,7 +731,7 @@ test("insertTextIntoDesign removes titles and produces two elements for referenc
 });
 
 test("CONFIG provides production default gatewayUrl and church account sign-in label", () => {
-  assert.equal(CONFIG.signInLabel, "Kirjaudu Tunnuksella");
+  assert.equal(CONFIG.signInLabel, "Tunnus");
   assert.ok(CONFIG.gatewayUrl.startsWith("https://"));
   assert.ok(CONFIG.gatewayUrl.includes("kehitys.riihimaenseurakunta.fi/canva") || CONFIG.gatewayUrl.includes("gateway"));
 });
@@ -815,10 +815,12 @@ test("publishLeafletToSipsi creates leaflet metadata and uploads PDF", async () 
     if (String(url).endsWith("/api/v1/leaflets") && init?.method === "POST") {
       const parsed = JSON.parse(init.body);
       assert.equal(parsed.sides, "two-sided-short-edge");
+      assert.equal(parsed.enableOn, "2026-12-01");
+      assert.equal(parsed.disableOn, "2026-12-24");
       return {
         ok: true,
         status: 201,
-        json: async () => ({ id: "leaflet-123", title: "Kesäjuhla", sides: parsed.sides, hasPdf: false }),
+        json: async () => ({ id: "leaflet-123", title: "Kesäjuhla", sides: parsed.sides, enableOn: parsed.enableOn, disableOn: parsed.disableOn, hasPdf: false }),
       };
     }
     if (String(url) === "https://export.canva.dev/brochure.pdf") {
@@ -843,6 +845,8 @@ test("publishLeafletToSipsi creates leaflet metadata and uploads PDF", async () 
     title: "Kesäjuhla",
     description: "Seurakunnan kesäjuhlaesite",
     sides: "two-sided-short-edge",
+    enableOn: "2026-12-01",
+    disableOn: "2026-12-24",
     pdfUrl: "https://export.canva.dev/brochure.pdf",
     fetch: mockFetch,
   });

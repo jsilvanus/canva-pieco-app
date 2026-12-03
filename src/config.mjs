@@ -41,7 +41,7 @@ export function normalizeGatewayUrl(value) {
  * stored; an empty string removes it; anything else must pass normalizeGatewayUrl (https only, a
  * path prefix such as https://host/signage is kept). `signagePushKey` follows the same rule.
  */
-export function saveRuntimeSettings({ gatewayUrl, gatewayApiKey, signageUrl, signagePushKey, annoUrl, valopankkiUrl, piDiscoveryUrl, katrinaUrl }) {
+export function saveRuntimeSettings({ gatewayUrl, gatewayApiKey, signageUrl, signagePushKey, annoUrl, localAnnoUrl, valopankkiUrl, piDiscoveryUrl, katrinaUrl }) {
   const url = normalizeGatewayUrl(gatewayUrl);
   if (!url) throw new Error("The gateway address must be an https address, for example https://gateway.example.org");
   const previous = readStored();
@@ -55,6 +55,10 @@ export function saveRuntimeSettings({ gatewayUrl, gatewayApiKey, signageUrl, sig
   const anno = annoUrl === undefined ? previous.annoUrl : String(annoUrl ?? "").trim() ? normalizeGatewayUrl(annoUrl) : "";
   if (anno === null) throw new Error("The Anno address must be an https address, for example https://kehitys.riihimaenseurakunta.fi/vuosi");
   if (anno) next.annoUrl = anno;
+
+  const localAnno = localAnnoUrl === undefined ? previous.localAnnoUrl : String(localAnnoUrl ?? "").trim() ? normalizeGatewayUrl(localAnnoUrl) : "";
+  if (localAnno === null) throw new Error("The local Anno address must be an https address");
+  if (localAnno) next.localAnnoUrl = localAnno;
 
   const valopankki = valopankkiUrl === undefined ? previous.valopankkiUrl : String(valopankkiUrl ?? "").trim() ? normalizeGatewayUrl(valopankkiUrl) : "";
   if (valopankki === null) throw new Error("The Valopankki address must be an https address");
@@ -97,6 +101,10 @@ export const CONFIG = Object.freeze({
   get annoUrl() {
     return normalizeGatewayUrl(readStored().annoUrl) || normalizeGatewayUrl(env.VITE_ANNO_URL) || "https://kehitys.riihimaenseurakunta.fi/vuosi";
   },
+  /** Optional local parish texts Anno API URL discovered via Tunnus (VITE_LOCAL_ANNO_URL or Settings). */
+  get localAnnoUrl() {
+    return normalizeGatewayUrl(readStored().localAnnoUrl) || normalizeGatewayUrl(env.VITE_LOCAL_ANNO_URL) || "";
+  },
   /** Base address of the Tunnus identity provider (VITE_TUNNUS_URL or default VPS staging URL). */
   get tunnusUrl() {
     return normalizeGatewayUrl(readStored().tunnusUrl) || normalizeGatewayUrl(env.VITE_TUNNUS_URL) || "https://kehitys.riihimaenseurakunta.fi/identity";
@@ -127,7 +135,7 @@ export const CONFIG = Object.freeze({
   /** The identifier of the Auth provider in the Canva Developer Portal (VITE_AUTH_PROVIDER). */
   authProvider: env.VITE_AUTH_PROVIDER || "tunnus",
   /** Custom label for the church account sign-in button (VITE_SIGN_IN_LABEL). */
-  signInLabel: env.VITE_SIGN_IN_LABEL || "Kirjaudu Tunnuksella",
+  signInLabel: env.VITE_SIGN_IN_LABEL || "Tunnus",
   get gatewayApiKey() {
     const stored = readStored();
     return typeof stored.gatewayApiKey === "string" && stored.gatewayUrl ? stored.gatewayApiKey : env.VITE_GATEWAY_API_KEY || "";

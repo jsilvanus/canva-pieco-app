@@ -7,7 +7,7 @@ export type Target = {
   height: number;
   enabled: boolean;
   transparent?: boolean;
-  kind?: "signage" | "signage-view" | "print";
+  kind?: "signage" | "signage-view" | "print" | "valopankki";
   label?: string;
   dynamicSize?: boolean;
   autoSize?: boolean;
@@ -32,7 +32,17 @@ export type PublishSettingsData = {
   signage?: SignageSettings;
   graphics?: { movement?: string };
   goLive?: GoLiveSettings;
-  print?: { description?: string; leafletId?: string; folded?: boolean; sides?: "one-sided" | "two-sided-long-edge" | "two-sided-short-edge" };
+  print?: { description?: string; leafletId?: string; folded?: boolean; sides?: "one-sided" | "two-sided-long-edge" | "two-sided-short-edge"; enableOn?: string; disableOn?: string };
+  valopankki?: {
+    valopankkiUrl?: string;
+    collectionId?: string;
+    isPrivate?: boolean;
+    usageChannels?: string[];
+    designerName?: string;
+    usesPhotos?: boolean;
+    photographerName?: string;
+    usedAssetIds?: string[];
+  };
 };
 export type GoLiveSettings = { on: boolean; feed: string; piOutput: string; projector: string; ftb: boolean };
 export const TARGETS: Target[];
@@ -58,6 +68,8 @@ export type SignageSettings = {
   secondsByPage?: Record<string, number>;
   /** true = the slides go live at once (needs the operate right); false = added disabled. */
   enableNow?: boolean;
+  enableOn?: string;
+  disableOn?: string;
 };
 export type TargetOptions = {
   signageUrl?: string;
@@ -67,7 +79,7 @@ export type TargetOptions = {
   discoveredTargets?: any[];
 };
 export type SignageFile = { url: string; pageNumber?: number; kind?: "image" | "video"; name?: string };
-export type SignagePushPage = { pageNumber: number; kind?: "image" | "video"; url: string; seconds?: number; alt?: string; headline?: string; caption?: string; link?: string };
+export type SignagePushPage = { pageNumber: number; kind?: "image" | "video"; url: string; seconds?: number; alt?: string; headline?: string; caption?: string; link?: string; startDatetime?: string; endDatetime?: string };
 export function getTargets(options?: TargetOptions): Target[];
 export function signageFallbackSize(orientation?: string): { width: number; height: number };
 export function signageKindFor(file: SignageFile): "image" | "video" | undefined;

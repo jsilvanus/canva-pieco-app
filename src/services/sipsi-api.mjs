@@ -1,4 +1,5 @@
 import { getBearerToken } from "./auth.mjs";
+import { CONFIG } from "../config.mjs";
 
 export class SipsiError extends Error {
   constructor(message, status, details = null) {
@@ -21,6 +22,85 @@ export function resolveLeafletsUrl(baseUrl) {
   return `${clean}/api/v1/leaflets`;
 }
 
+const MOCK_SIPSI_SVG = (label, bg) =>
+  `data:image/svg+xml;utf8,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="320" viewBox="0 0 240 320"><rect width="240" height="320" fill="${bg}"/><text x="50%" y="50%" fill="#ffffff" font-family="sans-serif" font-size="14" font-weight="bold" text-anchor="middle" dominant-baseline="middle">${label}</text></svg>`,
+  )}`;
+
+const MOCK_LEAFLETS = [
+  {
+    id: "leaflet_mock_1",
+    title: "Adventin käsiohjelma",
+    description: "1. adventtisunnuntain messun käsiohjelma",
+    hasPdf: true,
+    sizeBytes: 245760,
+    pageCount: 4,
+    sides: "two-sided-long-edge",
+    enableOn: "2026-11-29",
+    disableOn: "2026-12-05",
+    isActive: true,
+    designId: "canva_mock_1",
+    thumbnailUrl: MOCK_SIPSI_SVG("Adventti A4", "#6D28D9"),
+    pdfUrl: "/api/v1/leaflets/leaflet_mock_1/pdf",
+    createdAt: "2026-11-25T10:00:00",
+    updatedAt: "2026-11-25T10:00:00",
+  },
+  {
+    id: "leaflet_mock_2",
+    title: "Kauneimmat joululaulut -lauluvihko",
+    description: "Yhteislauluvihko seurakuntalaisille",
+    hasPdf: true,
+    sizeBytes: 412000,
+    pageCount: 8,
+    sides: "two-sided-short-edge",
+    enableOn: "2026-12-03",
+    disableOn: "2026-12-26",
+    isActive: true,
+    designId: null,
+    thumbnailUrl: MOCK_SIPSI_SVG("Joululaulut", "#1D4ED8"),
+    pdfUrl: "/api/v1/leaflets/leaflet_mock_2/pdf",
+    createdAt: "2026-11-28T12:00:00",
+    updatedAt: "2026-11-28T12:00:00",
+  },
+];
+
+/**
+ * Lists leaflets from SiPSi (`GET /api/v1/leaflets?includeInactive=true`).
+ */
+export async function listSipsiLeaflets({
+  baseUrl,
+  includeInactive = true,
+  q = "",
+  fetch: fetchFn = globalThis.fetch,
+} = {}) {
+  let leafletsUrl = "";
+  try {
+    leafletsUrl = resolveLeafletsUrl(baseUrl);
+  } catch (err) {
+    if (CONFIG.isDev) return MOCK_LEAFLETS.map((l) => ({ ...l }));
+    throw err;
+  }
+
+  const params = new URLSearchParams();
+  if (includeInactive) params.set("includeInactive", "true");
+  if (q && q.trim()) params.set("q", q.trim());
+  const qs = params.toString() ? `?${params.toString()}` : "";
+
+  const token = await getBearerToken().catch(() => null);
+  const headers = { Accept: "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+
+  try {
+    const res = await fetchFn(`${leafletsUrl}${qs}`, { method: "GET", headers });
+    if (!res.ok) {
+      throw new SipsiError(`HTTP ${res.status} listing SiPSi leaflets`, res.status);
+    }
+    const data = await res.json();
+    return Array.isArray(data?.items) ? data.items : [];
+  } catch (err) {
+    if (CONFIG.isDev) return MOCK_LEAFLETS.map((l) => ({ ...l }));
+    throw err;
+  }
+}
 /**
  * Publishes an exported Canva PDF brochure to SiPSi:
  * 1. Creates (or updates) the leaflet metadata (`POST /api/v1/leaflets` or `PATCH /api/v1/leaflets/:id`)
@@ -32,6 +112,9 @@ export async function publishLeafletToSipsi({
   title,
   description = "",
   sides = "one-sided",
+  enableOn = null,
+  disableOn = null,
+  designId = null,
   pdfUrl,
   leafletId = null,
   fetch: fetchFn = globalThis.fetch,
@@ -59,7 +142,14 @@ export async function publishLeafletToSipsi({
       Accept: "application/json",
       ...authHeaders,
     },
-    body: JSON.stringify({ title: trimmedTitle, description: trimmedDesc, sides }),
+    body: JSON.stringify({
+      title: trimmedTitle,
+      description: trimmedDesc,
+      sides,
+      ...(enableOn ? { enableOn } : {}),
+      ...(disableOn ? { disableOn } : {}),
+      ...(designId ? { designId } : {}),
+    }),
   });
 
   if (!metaRes.ok) {

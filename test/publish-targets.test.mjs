@@ -21,8 +21,9 @@ test("targets: PiProgram is unified, ATEM is PiGraphics, Sissi targets are separ
   assert.equal(graphics.transparent, true);
   assert.equal(targetById("signage").kind, "signage");
   assert.equal(targetById("signage-view").kind, "signage-view");
+  assert.equal(targetById("valopankki-library").kind, "valopankki");
   assert.equal(targetById("saarnavideo").enabled, false);
-  assert.equal(TARGETS.length, 5);
+  assert.equal(TARGETS.length, 6);
 });
 
 test("settings: a name and one date are enough", () => {
@@ -78,7 +79,19 @@ test("signage: disabled without signageUrl, enabled with it; other targets uncha
   assert.equal(targetById("signage", url).dynamicSize, true);
   assert.ok(validatePublishSettings(sig).errors.includes("target_disabled"));
   assert.equal(getTargets(url).find((t) => t.id === "signage").enabled, true);
-  assert.equal(getTargets().filter((t) => t.enabled).length, 2);
+  assert.equal(getTargets().filter((t) => t.enabled).length, 3);
+  assert.deepEqual(
+    validatePublishSettings({ targetId: "valopankki-library", name: "Joulujuliste", valopankki: { designerName: "Kati" } }),
+    { validityState: "valid", errors: [] },
+  );
+  assert.deepEqual(
+    validatePublishSettings({
+      targetId: "valopankki-library",
+      name: "Joulujuliste",
+      valopankki: { designerName: "Kati", usesPhotos: true },
+    }).errors,
+    ["photographerName"],
+  );
   assert.equal(targetById("piprogram").transparent, undefined);
   assert.equal(targetById("pigraphics-stream").transparent, true);
   assert.equal(targetById("signage").transparent, undefined);
@@ -174,4 +187,23 @@ test("views: links must be HTTPS, text limits match Sissi (120/300/500), and alt
   assert.equal(longAltPayload.pages[0].alt.length, 300);
   assert.equal(JSON.parse(encodePublishRef({ targetId: "piprogram-atem" })).targetId, "piprogram-atem");
   assert.equal(decodePublishRef(JSON.stringify({ targetId: "piprogram-atem" })).targetId, "piprogram");
+});
+
+test("signage and views: enableOn / disableOn map to startDatetime / endDatetime and validate order", () => {
+  const valid = {
+    targetId: "signage",
+    name: "Adventti",
+    signage: { screenId: "s1", enableOn: "2026-12-01", disableOn: "2026-12-24" },
+  };
+  assert.deepEqual(validatePublishSettings(valid, url), { validityState: "valid", errors: [] });
+  const payload = buildSignagePushPayload(valid, [{ url: "https://cdn.example/1.png" }]);
+  assert.equal(payload.pages[0].startDatetime, "2026-12-01T00:00:00Z");
+  assert.equal(payload.pages[0].endDatetime, "2026-12-24T23:59:59Z");
+
+  const backwards = {
+    targetId: "signage-view",
+    name: "Adventti",
+    signage: { screenId: "v1", enableOn: "2026-12-24", disableOn: "2026-12-01" },
+  };
+  assert.deepEqual(validatePublishSettings(backwards, url).errors, ["schedule"]);
 });

@@ -636,6 +636,30 @@ export async function importImageUrlIntoDesign({ url, title = "PiProgram slide",
 }
 
 /**
+ * Places a Canva design (via Canva embed URL) into the current Canva design.
+ */
+export async function importCanvaDesignIntoDesign({ designId, title = "Canva design" }) {
+  if (!designId) return { status: "unsupported" };
+  const url = `https://www.canva.com/design/${encodeURIComponent(designId)}/view?embed`;
+  if (!isRunningInCanva()) {
+    return { status: "simulated", url, title };
+  }
+  const [{ addElementAtPoint, addElementAtCursor }, { features }] = await Promise.all([
+    import("@canva/design"),
+    import("@canva/platform"),
+  ]);
+  if (features.isSupported(addElementAtPoint)) {
+    await addElementAtPoint({ type: "embed", url });
+    return { status: "completed", url };
+  }
+  if (features.isSupported(addElementAtCursor)) {
+    await addElementAtCursor({ type: "embed", url });
+    return { status: "completed", url };
+  }
+  return { status: "unsupported" };
+}
+
+/**
  * @typedef {Object} CanvaBrandPalette
  * @property {string} name
  * @property {{ hex: string; name: string }[]} colors

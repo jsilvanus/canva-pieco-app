@@ -13,6 +13,19 @@ export interface ValopankkiAssetSummary {
   height: number | null;
   aspectRatio: number | null;
   tags: string[];
+  usageChannels?: string[];
+  collectionId?: string;
+  collectionName?: string;
+  isPrivate?: boolean;
+  canvaDesignId?: string;
+  canva?: {
+    designId?: string;
+    pageCount?: number;
+  };
+  designerName?: string;
+  usesPhotos?: boolean;
+  photographer?: string;
+  usedAssetIds?: string[];
   dominantColors: string[];
   thumbnailUrl: string;
   useUrl: string;
@@ -44,7 +57,8 @@ export interface ValopankkiBrandKit {
 export interface ValopankkiCollection {
   id: string;
   name: string;
-  type: 'brand_kit' | 'church_year' | 'curated' | string;
+  type: 'brand_kit' | 'church_year' | 'curated' | 'personal' | 'private' | string;
+  isPrivate?: boolean;
   assetCount: number;
   coverThumbnailUrl?: string;
 }
@@ -116,6 +130,50 @@ export interface TrackedDesignAsset {
   thumbnailUrl?: string;
   insertedAt: string;
 }
+
+export interface ValopankkiUsageCheckItem {
+  assetId: string;
+  title: string;
+  allowed: boolean;
+  consentWithdrawn: boolean;
+  code: 'OK' | 'CONSENT_WITHDRAWN' | 'DOWNSTREAM_CONSENT_WITHDRAWN' | 'CHANNEL_NOT_ALLOWED' | 'NOT_FOUND' | string;
+  reason: string;
+  blockedBySourceIds?: string[];
+}
+
+export interface ValopankkiUsageCheckResponse {
+  allowed: boolean;
+  downstreamStop: boolean;
+  intendedUsage: string;
+  checkedAt: string;
+  results: ValopankkiUsageCheckItem[];
+}
+
+export function checkValopankkiUsageAllowed(
+  payload: {
+    assetIds: string[];
+    intendedUsage?: string;
+    canvaDesignId?: string;
+  },
+  options?: ValopankkiRequestOptions,
+): Promise<ValopankkiUsageCheckResponse>;
+
+export function exportDesignToValopankki(
+  payload: {
+    title: string;
+    fileUrl: string;
+    mediaType?: 'image' | 'video';
+    canvaDesignId?: string;
+    collectionId?: string;
+    isPrivate?: boolean;
+    usageChannels?: string[];
+    designerName?: string;
+    usesPhotos?: boolean;
+    photographerName?: string;
+    usedAssetIds?: string[];
+  },
+  options?: ValopankkiRequestOptions,
+): Promise<ValopankkiAssetSummary>;
 
 export function recordAssetUsedInDesign(
   designId: string,

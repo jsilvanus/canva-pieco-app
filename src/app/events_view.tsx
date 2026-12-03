@@ -17,6 +17,9 @@ import {
 import { fetchEvents, fetchCategories, fetchVenues } from "../services/katrina-api.mjs";
 import type { EventItem } from "../services/katrina-api.mjs";
 import { insertTextIntoDesign } from "../services/canva-sdk.mjs";
+import { DateFilterButton } from "./date_filter_button";
+import { EMPTY_DATE_FILTER, isDateFilterActive, matchesDateFilter } from "./date_filter_utils.mjs";
+import type { DateTimeFilter } from "./date_filter_utils.d.mts";
 
 type Props = {
   notify: (msg: string, tone?: "info" | "positive" | "warn" | "critical") => void;
@@ -29,9 +32,16 @@ export function EventsView({ notify }: Props) {
   const [error, setError] = useState<string | null>(null);
 
   const [dateFilter, setDateFilter] = useState<"upcoming" | "week" | "month" | "all">("upcoming");
+  const [customDateFilter, setCustomDateFilter] = useState<DateTimeFilter>(EMPTY_DATE_FILTER);
   const [category, setCategory] = useState<string>("kaikki");
   const [venue, setVenue] = useState<string>("kaikki");
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const [debouncedSearch, setDebouncedSearch] = useState<string>("");
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(searchQuery), 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
   const [categoriesList, setCategoriesList] = useState<string[]>([]);
   const [venuesList, setVenuesList] = useState<{ id: string; name: string }[]>([]);
@@ -51,6 +61,12 @@ export function EventsView({ notify }: Props) {
 
   // Compute date limits based on filter
   const getDateRange = useCallback(() => {
+    if (isDateFilterActive(customDateFilter)) {
+      return {
+        startDate: customDateFilter.start ? customDateFilter.start.slice(0, 10) : undefined,
+        endDate: customDateFilter.end ? customDateFilter.end.slice(0, 10) : undefined,
+      };
+    }
     const now = new Date();
     const toIsoDate = (d: Date) => d.toISOString().slice(0, 10);
     const startIso = toIsoDate(now);
@@ -67,7 +83,7 @@ export function EventsView({ notify }: Props) {
       return { startDate: startIso };
     }
     return {};
-  }, [dateFilter]);
+  }, [dateFilter, customDateFilter]);
 
   // Load events
   const loadEvents = useCallback(async () => {
@@ -80,10 +96,15 @@ export function EventsView({ notify }: Props) {
         endDate,
         category: category !== "kaikki" ? category : undefined,
         venue: venue !== "kaikki" ? venue : undefined,
-        q: searchQuery.trim() || undefined,
+        q: debouncedSearch.trim() || undefined,
         limit: 50,
       });
-      setEvents(res.items || []);
+      const rawItems = res.items || [];
+      setEvents(
+        isDateFilterActive(customDateFilter)
+          ? rawItems.filter((ev) => matchesDateFilter(ev.start_time ? [ev.start_time] : [], customDateFilter))
+          : rawItems,
+      );
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       setError(msg);
@@ -91,7 +112,7 @@ export function EventsView({ notify }: Props) {
     } finally {
       setLoading(false);
     }
-  }, [getDateRange, category, venue, searchQuery, notify]);
+  }, [getDateRange, customDateFilter, category, venue, debouncedSearch, notify]);
 
   useEffect(() => {
     void loadEvents();
@@ -267,24 +288,31 @@ export function EventsView({ notify }: Props) {
           </Column>
         </Columns>
 
-        <FormField
-          label={intl.formatMessage({
-            defaultMessage: "Haku otsikosta tai kuvauksesta",
-            description: "Search label",
-          })}
-          value={searchQuery}
-          control={(props) => (
-            <TextInput
-              {...props}
-              value={searchQuery}
-              onChange={setSearchQuery}
-              placeholder={intl.formatMessage({
-                defaultMessage: "Hae tapahtumia...",
-                description: "Search placeholder",
+        <Columns spacing="1u" alignY="end">
+          <Column>
+            <FormField
+              label={intl.formatMessage({
+                defaultMessage: "Haku otsikosta tai kuvauksesta",
+                description: "Search label",
               })}
+              value={searchQuery}
+              control={(props) => (
+                <TextInput
+                  {...props}
+                  value={searchQuery}
+                  onChange={setSearchQuery}
+                  placeholder={intl.formatMessage({
+                    defaultMessage: "Hae tapahtumia...",
+                    description: "Search placeholder",
+                  })}
+                />
+              )}
             />
-          )}
-        />
+          </Column>
+          <Column width="content">
+            <DateFilterButton value={customDateFilter} onChange={setCustomDateFilter} showPermanents={false} />
+          </Column>
+        </Columns>
       </Rows>
 
       {/* Event list */}
