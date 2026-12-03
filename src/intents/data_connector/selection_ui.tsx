@@ -62,10 +62,10 @@ export function DataSelectionUi({ invocationContext, updateDataRef }: RenderSele
         headerLang,
       };
       const titleMap: Record<AnnoPreset, string> = {
-        day_details: `Kirkkovuosi ${date}`,
-        upcoming_sundays: `Pyhäpäivät ${date}–${endDate}`,
-        daily_hours: `Rukoushetket ${date}`,
-        year_calendar: `Kirkkovuosi ${year}`,
+        day_details: intl.formatMessage({ defaultMessage: "Church Year {date}", description: "Data connector title for day details" }, { date }),
+        upcoming_sundays: intl.formatMessage({ defaultMessage: "Sundays {date}–{endDate}", description: "Data connector title for upcoming Sundays" }, { date, endDate }),
+        daily_hours: intl.formatMessage({ defaultMessage: "Daily Prayers {date}", description: "Data connector title for daily hours" }, { date }),
+        year_calendar: intl.formatMessage({ defaultMessage: "Church Year {year}", description: "Data connector title for year calendar" }, { year }),
       };
       const result = await updateDataRef({
         source: JSON.stringify(query),

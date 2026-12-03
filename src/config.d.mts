@@ -27,5 +27,6 @@ export function saveRuntimeSettings(settings: {
   valopankkiUrl?: string;
   katrinaUrl?: string;
   piDiscoveryUrl?: string;
+  tunnusUrl?: string;
 }): void;
 export function clearRuntimeSettings(): void;

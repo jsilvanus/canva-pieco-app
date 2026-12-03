@@ -11,6 +11,7 @@ import type { DiscoveryCatalog, DiscoveredService } from "../services/pi-discove
  */
 export function SettingsForm({ onClose, onSaved }: { onClose?: () => void; onSaved: () => void }) {
   const intl = useIntl();
+  const [tunnusUrl, setTunnusUrl] = useState(CONFIG.tunnusUrl);
   const [piDiscoveryUrl, setPiDiscoveryUrl] = useState(CONFIG.piDiscoveryUrl);
   const [discovering, setDiscovering] = useState(false);
   const [discoveryStatus, setDiscoveryStatus] = useState<string | null>(null);
@@ -35,6 +36,7 @@ export function SettingsForm({ onClose, onSaved }: { onClose?: () => void; onSav
       const localAnnoUrl = normalizeGatewayUrl(localAnno?.endpoint_url || localAnno?.url) || CONFIG.localAnnoUrl;
 
       saveRuntimeSettings({
+        tunnusUrl,
         piDiscoveryUrl,
         gatewayUrl,
         gatewayApiKey: CONFIG.gatewayApiKey,
@@ -69,6 +71,7 @@ export function SettingsForm({ onClose, onSaved }: { onClose?: () => void; onSav
   const save = () => {
     try {
       saveRuntimeSettings({
+        tunnusUrl,
         piDiscoveryUrl,
         gatewayUrl: CONFIG.gatewayUrl,
         gatewayApiKey: CONFIG.gatewayApiKey,
@@ -93,6 +96,16 @@ export function SettingsForm({ onClose, onSaved }: { onClose?: () => void; onSav
 
   return (
     <Rows spacing="1.5u">
+      <FormField
+        label={intl.formatMessage({ defaultMessage: "Tunnus (OIDC) URL", description: "Label of the Tunnus OIDC provider field" })}
+        description={intl.formatMessage({
+          defaultMessage: "Address of the Tunnus OpenID Connect identity provider.",
+          description: "Help text under Tunnus OIDC field",
+        })}
+        value={tunnusUrl}
+        control={(props) => <TextInput {...props} type="url" onChange={setTunnusUrl} />}
+      />
+
       <FormField
         label={intl.formatMessage({ defaultMessage: "Service Discovery URL", description: "Label of the Service Discovery API field" })}
         description={intl.formatMessage({
@@ -160,6 +173,7 @@ export function SettingsForm({ onClose, onSaved }: { onClose?: () => void; onSav
             variant="tertiary"
             onClick={() => {
               clearRuntimeSettings();
+              setTunnusUrl(CONFIG.tunnusUrl);
               setPiDiscoveryUrl(CONFIG.piDiscoveryUrl);
               setCatalog(null);
               setDiscoveryStatus(null);

@@ -331,6 +331,85 @@ export async function listValopankkiInstances({
 }
 
 /**
+ * Discovers all Katrina Tunneli event sources registered in Tunnus Discovery,
+ * starting with the configured primary `CONFIG.katrinaUrl`.
+ *
+ * @param {Object} [options]
+ * @param {string} [options.discoveryUrl]
+ * @param {typeof fetch} [options.fetch]
+ * @param {AbortSignal} [options.signal]
+ */
+export async function listKatrinaSources({
+  discoveryUrl = CONFIG.piDiscoveryUrl || CONFIG.tunnusUrl,
+  fetch: fetchFn = globalThis.fetch,
+  signal,
+} = {}) {
+  const defaultSource = {
+    id: "primary",
+    name: "Riihimäki (Katrina)",
+    url: normalizeGatewayUrl(CONFIG.katrinaUrl) || "https://events.riihimaenseurakunta.fi",
+    endpoint_url: normalizeGatewayUrl(CONFIG.katrinaUrl) || "https://events.riihimaenseurakunta.fi",
+    venue: "primary",
+    source: "configured",
+  };
+  const sources = [defaultSource];
+  const normalizedDiscovery = normalizeGatewayUrl(discoveryUrl);
+  if (!normalizedDiscovery || typeof fetchFn !== "function") {
+    return sources;
+  }
+
+  try {
+    const token = await getBearerToken().catch(() => null);
+    const headers = { Accept: "application/json" };
+    if (token) headers["Authorization"] = `Bearer ${token}`;
+
+    const res = await fetchFn(`${normalizedDiscovery}/api/v1/discovery?type=katrina`, {
+      method: "GET",
+      headers,
+      signal,
+    });
+    if (res.ok) {
+      const data = await res.json();
+      const services = Array.isArray(data?.services)
+        ? data.services
+        : Array.isArray(data?.items)
+        ? data.items
+        : Array.isArray(data)
+        ? data
+        : [];
+
+      const seenUrls = new Set([normalizeGatewayUrl(defaultSource.url)]);
+      for (const s of services) {
+        if (!s || typeof s !== "object") continue;
+        const serviceType = typeof s.type === "string" ? s.type.toLowerCase() : "";
+        const caps = Array.isArray(s.capabilities) ? s.capabilities : [];
+        if (serviceType && serviceType !== "katrina") continue;
+        if (!serviceType && !caps.includes("events") && !caps.includes("calendar")) continue;
+        const rawUrl = s.endpoint_url || s.url;
+        const norm = normalizeGatewayUrl(rawUrl);
+        if (!norm || seenUrls.has(norm)) continue;
+        seenUrls.add(norm);
+
+        sources.push({
+          id: String(s.id || norm),
+          name: String(s.name || s.id || "Katrina"),
+          url: norm,
+          endpoint_url: norm,
+          venue: typeof s.venue === "string" ? s.venue : undefined,
+          source: "discovered",
+          auth: s.auth && typeof s.auth === "object" ? s.auth : undefined,
+          metadata: s.metadata && typeof s.metadata === "object" ? s.metadata : undefined,
+        });
+      }
+    }
+  } catch {
+    // Return configured fallback
+  }
+
+  return sources;
+}
+
+/**
  * Discovers export targets across all active parish services registered in Tunnus.
  * Parses the flattened `metadata.export_targets` list and applies URL resolution and auth inheritance.
  *

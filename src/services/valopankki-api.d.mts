@@ -59,6 +59,7 @@ export interface ValopankkiCollection {
   name: string;
   type: 'brand_kit' | 'church_year' | 'curated' | 'personal' | 'private' | string;
   isPrivate?: boolean;
+  isDefault?: boolean;
   assetCount: number;
   coverThumbnailUrl?: string;
 }
@@ -171,6 +172,9 @@ export function exportDesignToValopankki(
     usesPhotos?: boolean;
     photographerName?: string;
     usedAssetIds?: string[];
+    tags?: string[];
+    creatorEmail?: string;
+    createdAt?: string;
   },
   options?: ValopankkiRequestOptions,
 ): Promise<ValopankkiAssetSummary>;

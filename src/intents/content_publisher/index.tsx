@@ -18,8 +18,8 @@ import { renderInCanva } from "../../app/mount";
 import { getTargets, targetById, validatePublishSettings, decodePublishRef, buildPushPayload } from "../publish-targets.mjs";
 import type { Target } from "../publish-targets.mjs";
 import { isSignageTarget, publishSignageContent } from "./signage-publisher.mjs";
-import { listDiscoveredExportTargets } from "../../services/pi-discovery.mjs";
-import type { DiscoveredExportTarget } from "../../services/pi-discovery.d.mts";
+import { listDiscoveredExportTargets, listValopankkiInstances } from "../../services/pi-discovery.mjs";
+import type { DiscoveredExportTarget, ValopankkiInstance } from "../../services/pi-discovery.d.mts";
 import { SettingsUi } from "./settings_ui";
 import { PreviewUi } from "./preview_ui";
 
@@ -78,23 +78,48 @@ function outputTypeForDiscovered(target: DiscoveredExportTarget): OutputTypeConf
 
 async function getPublishConfiguration(): Promise<GetPublishConfigurationResponse> {
   let discoveredTargets: DiscoveredExportTarget[] = [];
+  let valopankkiInstances: ValopankkiInstance[] = [];
   try {
-    discoveredTargets = await listDiscoveredExportTargets();
+    [discoveredTargets, valopankkiInstances] = await Promise.all([
+      listDiscoveredExportTargets(),
+      listValopankkiInstances(),
+    ]);
   } catch {
     // Discovery offline fallback
   }
 
-  const hasDiscoveredSaarna = discoveredTargets.some((t) => t.category === "video" || t.targetId.includes("saarna"));
-  const staticTargets = getTargets({ signageUrl: CONFIG.signageUrl, hasDiscoveredSaarnavideo: hasDiscoveredSaarna }).filter(
-    (t) => (t.kind !== "signage" && t.kind !== "signage-view" && t.id !== "saarnavideo") || t.enabled
-  );
-
-  const outputTypes: OutputTypeConfiguration[] = staticTargets.map(outputTypeFor);
+  const outputTypes: OutputTypeConfiguration[] = [];
 
   for (const dt of discoveredTargets) {
     if (!outputTypes.some((o) => o.id === dt.targetId)) {
       outputTypes.push(outputTypeForDiscovered(dt));
     }
+  }
+
+  // Add discovered Valopankki instances if not already exposed via export_targets.
+  if (valopankkiInstances.length > 0 && !outputTypes.some((o) => o.id.includes("valopankki"))) {
+    const first = valopankkiInstances[0];
+    outputTypes.push({
+      id: "valopankki-library",
+      displayName: first.name || "Valopankki (Media Library)",
+      contentNoun: "content",
+      mediaSlots: [
+        {
+          id: "slides",
+          displayName: "Media",
+          fileCount: { min: 1 },
+          accepts: { image: { format: "png" }, video: { format: "mp4" } },
+        },
+      ],
+    });
+  }
+
+  // Offline fallback when discovery returned no targets.
+  if (outputTypes.length === 0) {
+    const staticTargets = getTargets({ signageUrl: CONFIG.signageUrl, hasDiscoveredSaarnavideo: false }).filter(
+      (t) => (t.kind !== "signage" && t.kind !== "signage-view" && t.id !== "saarnavideo") || t.enabled,
+    );
+    outputTypes.push(...staticTargets.map(outputTypeFor));
   }
 
   return { status: "completed", outputTypes };
@@ -162,6 +187,8 @@ async function publishContent({ outputMedia, outputType, publishRef }: PublishCo
             usesPhotos: Boolean(settings.valopankki?.usesPhotos),
             photographerName: settings.valopankki?.photographerName,
             usedAssetIds,
+            tags: settings.tags,
+            creatorEmail: settings.creatorEmail,
           },
           { valopankkiUrl: settings.valopankki?.valopankkiUrl || undefined },
         );
@@ -203,6 +230,7 @@ async function publishContent({ outputMedia, outputType, publishRef }: PublishCo
         sides: settings.print?.sides || (settings.print?.folded ? "two-sided-short-edge" : "one-sided"),
         enableOn: settings.print?.enableOn || null,
         disableOn: settings.print?.disableOn || null,
+        tags: settings.print?.tags,
         pdfUrl: files[0].url,
         leafletId: settings.print?.leafletId ?? null,
       });
@@ -244,6 +272,8 @@ async function publishContent({ outputMedia, outputType, publishRef }: PublishCo
           imageUrl: file.url,
           movement,
           useAt,
+          tags: settings.tags,
+          creator: settings.creatorEmail,
         });
       }
       if (settings.designId) {

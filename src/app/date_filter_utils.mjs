@@ -9,11 +9,19 @@ export const EMPTY_DATE_FILTER = Object.freeze({
   start: "",
   end: "",
   permanentOnly: false,
+  uploadStart: "",
+  uploadEnd: "",
 });
 
 export function isDateFilterActive(filter) {
   if (!filter) return false;
-  return Boolean(filter.permanentOnly || (filter.start && filter.start.trim()) || (filter.end && filter.end.trim()));
+  return Boolean(
+    filter.permanentOnly ||
+      (filter.start && filter.start.trim()) ||
+      (filter.end && filter.end.trim()) ||
+      (filter.uploadStart && filter.uploadStart.trim()) ||
+      (filter.uploadEnd && filter.uploadEnd.trim()),
+  );
 }
 
 /**
@@ -51,7 +59,9 @@ function parseEntryBounds(raw) {
  * @returns {boolean}
  */
 export function matchesDateFilter(rawDates, filter) {
-  if (!isDateFilterActive(filter)) return true;
+  if (!filter) return true;
+  const hasUsageFilter = Boolean(filter.permanentOnly || (filter.start && filter.start.trim()) || (filter.end && filter.end.trim()));
+  if (!hasUsageFilter) return true;
 
   const list = Array.isArray(rawDates)
     ? rawDates.map((d) => String(d ?? "").trim()).filter(Boolean)
@@ -75,4 +85,22 @@ export function matchesDateFilter(rawDates, filter) {
     if (filterEnd && bounds.start > filterEnd) return false;
     return true;
   });
+}
+
+/**
+ * Checks whether an item's upload/created date matches the active uploadStart/uploadEnd filter.
+ * @param {string | null | undefined} rawUploadDate
+ * @param {DateTimeFilter} filter
+ * @returns {boolean}
+ */
+export function matchesUploadDateFilter(rawUploadDate, filter) {
+  if (!filter) return true;
+  const uploadStart = filter.uploadStart ? filter.uploadStart.trim() : "";
+  const uploadEnd = filter.uploadEnd ? filter.uploadEnd.trim() : "";
+  if (!uploadStart && !uploadEnd) return true;
+  const bounds = parseEntryBounds(rawUploadDate);
+  if (!bounds) return false;
+  if (uploadStart && bounds.end < uploadStart) return false;
+  if (uploadEnd && bounds.start > uploadEnd) return false;
+  return true;
 }

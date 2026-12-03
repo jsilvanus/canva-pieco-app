@@ -27,9 +27,9 @@ export function GoLiveFields({ value, onChange }: { value?: GoLiveSettings; onCh
                 {...props}
                 onChange={(feed) => set({ feed })}
                 options={[
-                  { value: "pipgm1", label: "Pi Program 1" },
-                  { value: "pipgm2", label: "Pi Program 2" },
-                  { value: "pipgm3", label: "Pi Program 3" },
+                  { value: "pipgm1", label: intl.formatMessage({ defaultMessage: "Pi Program 1", description: "Pi Program feed 1 option" }) },
+                  { value: "pipgm2", label: intl.formatMessage({ defaultMessage: "Pi Program 2", description: "Pi Program feed 2 option" }) },
+                  { value: "pipgm3", label: intl.formatMessage({ defaultMessage: "Pi Program 3", description: "Pi Program feed 3 option" }) },
                 ]}
               />
             )}
@@ -43,8 +43,8 @@ export function GoLiveFields({ value, onChange }: { value?: GoLiveSettings; onCh
                 stretch
                 onChange={(piOutput) => set({ piOutput })}
                 options={[
-                  { value: "pi1", label: "Pi 1 (Atlona input 3)" },
-                  { value: "pi2", label: "Pi 2 (Atlona input 4)" },
+                  { value: "pi1", label: intl.formatMessage({ defaultMessage: "Pi 1 (Atlona input 3)", description: "Pi 1 output option" }) },
+                  { value: "pi2", label: intl.formatMessage({ defaultMessage: "Pi 2 (Atlona input 4)", description: "Pi 2 output option" }) },
                 ]}
               />
             )}

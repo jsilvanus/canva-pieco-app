@@ -27,8 +27,8 @@ import {
 import type { OverwriteTarget, PiProgramItem } from "../services/gateway-api.mjs";
 import { discoverAllServices, listPiSystems } from "../services/pi-discovery.mjs";
 import type { PiSystemEndpoint } from "../services/pi-discovery.mjs";
-import { getScreenPlaylist, listScreens, listViews, reorderScreenPlaylist } from "../services/signage-api.mjs";
-import { listSipsiLeaflets } from "../services/sipsi-api.mjs";
+import { getScreenPlaylist, listScreens, listViews, reorderScreenPlaylist, setScreenEntryEnabled } from "../services/signage-api.mjs";
+import { listSipsiLeaflets, setSipsiLeafletActive } from "../services/sipsi-api.mjs";
 import {
   getCurrentDesignId,
   importCanvaDesignIntoDesign,
@@ -37,7 +37,7 @@ import {
 } from "../services/canva-sdk.mjs";
 import { DateFilterButton } from "./date_filter_button";
 import { TypeFilterButton } from "./type_filter_button";
-import { EMPTY_DATE_FILTER, matchesDateFilter } from "./date_filter_utils.mjs";
+import { EMPTY_DATE_FILTER, matchesDateFilter, matchesUploadDateFilter } from "./date_filter_utils.mjs";
 import type { DateTimeFilter } from "./date_filter_utils.d.mts";
 import type { NoticeTone } from "./types";
 
@@ -52,6 +52,8 @@ type Props = {
 
 export function PiProgramLibraryView({
   notify,
+  canWrite,
+  canOperate,
 }: Props) {
   const intl = useIntl();
   type ActiveSystemOption = PiSystemEndpoint & { systemKind?: "piprogram" | "sissi-screens" | "sissi-views" | "sipsi" };
@@ -61,16 +63,16 @@ export function PiProgramLibraryView({
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [filterType, setFilterType] = useState<string>("all");
+  const [filterTag, setFilterTag] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [dateFilter, setDateFilter] = useState<DateTimeFilter>(EMPTY_DATE_FILTER);
   const [activeOverwrite, setActiveOverwriteState] = useState<OverwriteTarget | null>(() => getOverwriteTarget());
   const [currentDesignId, setCurrentDesignId] = useState<string | null>(null);
 
-  // Expanded item details and ATEM broadcast controls
-  const [expandedItemId, setExpandedItemId] = useState<string | null>(null);
+  // Item details modal and ATEM broadcast controls
   const [selectedThumbItem, setSelectedThumbItem] = useState<PiProgramItem | null>(null);
   const [collapsedDates, setCollapsedDates] = useState<Record<string, boolean>>({});
-  const [sortBy, setSortBy] = useState<"date" | "type" | "name">("date");
+  const [sortBy, setSortBy] = useState<"date" | "uploaded" | "type" | "name">("date");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [viewMode, setViewMode] = useState<"cards" | "thumbnails">("cards");
   const [playlistScreenIds, setPlaylistScreenIds] = useState<Record<string, string>>({});
@@ -79,6 +81,7 @@ export function PiProgramLibraryView({
   const [itemAtemMovement, setItemAtemMovement] = useState<Record<string, string>>({});
   const [itemAtemAutoHide, setItemAtemAutoHide] = useState<Record<string, number>>({});
   const [airingItemId, setAiringItemId] = useState<string | null>(null);
+  const [togglingEnabledId, setTogglingEnabledId] = useState<string | null>(null);
 
   // Discover all active systems: Pi Program, Sissi, and SiPSi
   useEffect(() => {
@@ -154,6 +157,8 @@ export function PiProgramLibraryView({
                 id: entry.entryId || `${screen.id}-${idx + 1}`,
                 title: entry.title || `${playlistName} #${idx + 1}`,
                 kind: entry.kind || "image",
+                enabled: Boolean(entry.enabled),
+                creator: entry.creator || undefined,
                 createdAt: entry.addedAt || undefined,
                 useAt: [playlistName],
                 canva: entry.canvaDesignId ? { designId: entry.canvaDesignId } : undefined,
@@ -187,7 +192,10 @@ export function PiProgramLibraryView({
             id: lf.id,
             title: lf.title,
             kind: "print",
+            enabled: Boolean(lf.isActive),
+            creator: lf.creator || undefined,
             createdAt: lf.createdAt,
+            tags: Array.isArray(lf.tags) && lf.tags.length > 0 ? lf.tags : undefined,
             useAt:
               lf.enableOn && lf.disableOn
                 ? [`${lf.enableOn}/${lf.disableOn}`]
@@ -219,6 +227,14 @@ export function PiProgramLibraryView({
     void loadItems();
   }, [loadItems]);
 
+  const availableTags = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of items) {
+      for (const t of item.tags ?? []) set.add(t);
+    }
+    return [...set].sort((a, b) => a.localeCompare(b));
+  }, [items]);
+
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return items.filter((item) => {
@@ -229,15 +245,21 @@ export function PiProgramLibraryView({
           return false;
         }
       }
+      if (filterTag !== "all" && !item.tags?.some((t) => t.toLowerCase() === filterTag.toLowerCase())) {
+        return false;
+      }
       if (!matchesDateFilter(item.useAt, dateFilter)) return false;
+      if (!matchesUploadDateFilter(item.createdAt, dateFilter)) return false;
       if (!q) return true;
       return (
         item.title?.toLowerCase().includes(q) ||
         item.id?.toLowerCase().includes(q) ||
-        item.canva?.designId?.toLowerCase().includes(q)
+        item.creator?.toLowerCase().includes(q) ||
+        item.canva?.designId?.toLowerCase().includes(q) ||
+        item.tags?.some((t) => t.toLowerCase().includes(q))
       );
     });
-  }, [items, filterType, searchQuery, dateFilter]);
+  }, [items, filterType, filterTag, searchQuery, dateFilter]);
 
   const isSissiSystem =
     activeSystem.systemKind === "sissi-screens" || activeSystem.systemKind === "sissi-views";
@@ -252,7 +274,7 @@ export function PiProgramLibraryView({
       } else if (sortBy === "name") {
         const cmp = (a.title || "").localeCompare(b.title || "");
         if (cmp !== 0) return cmp * dir;
-      } else if (isSissiSystem) {
+      } else if (sortBy === "uploaded" || isSissiSystem) {
         const da = a.createdAt || "";
         const db = b.createdAt || "";
         const cmp = da.localeCompare(db);
@@ -535,6 +557,39 @@ export function PiProgramLibraryView({
     }
   };
 
+  const canTogglePlaylistEnabled = isSissiSystem ? canOperate : activeSystem.systemKind === "sipsi" ? canWrite : false;
+
+  const handleToggleItemEnabled = async (item: PiProgramItem) => {
+    if (!canTogglePlaylistEnabled) return;
+    const nextEnabled = !item.enabled;
+    setTogglingEnabledId(item.id);
+    try {
+      if (isSissiSystem) {
+        const playlistName = item.useAt?.[0] || "";
+        const screenId = playlistScreenIds[playlistName] || playlistName;
+        await setScreenEntryEnabled(screenId, item.id, nextEnabled, { baseUrl: activeSystem.gatewayUrl });
+      } else if (activeSystem.systemKind === "sipsi") {
+        await setSipsiLeafletActive({
+          baseUrl: activeSystem.gatewayUrl,
+          leafletId: item.id,
+          isActive: nextEnabled,
+        });
+      }
+      setItems((prev) => prev.map((it) => (it.id === item.id ? { ...it, enabled: nextEnabled } : it)));
+      setSelectedThumbItem((prev) => (prev && prev.id === item.id ? { ...prev, enabled: nextEnabled } : prev));
+      notify(
+        nextEnabled
+          ? intl.formatMessage({ defaultMessage: "Enabled \"{title}\".", description: "Notice when item enabled" }, { title: item.title })
+          : intl.formatMessage({ defaultMessage: "Disabled \"{title}\".", description: "Notice when item disabled" }, { title: item.title }),
+        "positive",
+      );
+    } catch (err) {
+      notify(err instanceof Error ? err.message : String(err), "critical");
+    } finally {
+      setTogglingEnabledId(null);
+    }
+  };
+
   const venueOptions = (systems.length > 0 ? systems : [activeSystem]).map((s) => ({
     value: s.id,
     label: s.venue || s.location
@@ -559,7 +614,7 @@ export function PiProgramLibraryView({
                 size="small"
                 onClick={() => void handleImportCanvaDesign(designId, item.title)}
               >
-                {intl.formatMessage({ defaultMessage: "Import (C)", description: "Place Canva design into current design" })}
+                {intl.formatMessage({ defaultMessage: "Import Canva Design", description: "Place Canva design into current design" })}
               </Button>
             </Column>
           )}
@@ -643,7 +698,7 @@ export function PiProgramLibraryView({
                   size="small"
                   stretch
                   loading={airingItemId === item.id}
-                  disabled={Boolean(airingItemId)}
+                  disabled={!canOperate || Boolean(airingItemId)}
                   onClick={() => void handleTakeOnAir(item)}
                 >
                   {intl.formatMessage({ defaultMessage: "Take on Air", description: "Take graphic on air" })}
@@ -653,6 +708,7 @@ export function PiProgramLibraryView({
                 <Button
                   variant="tertiary"
                   size="small"
+                  disabled={!canOperate}
                   onClick={() => void handleTakeOffAir()}
                 >
                   {intl.formatMessage({ defaultMessage: "Off Air", description: "Take graphic off air" })}
@@ -672,7 +728,7 @@ export function PiProgramLibraryView({
         <Columns spacing="1u" alignY="center">
           <Column width="content">
             <Title size="small">
-              {intl.formatMessage({ defaultMessage: "Aktiivinen", description: "Active systems header" })}
+              {intl.formatMessage({ defaultMessage: "Active", description: "Active systems header" })}
             </Title>
           </Column>
           <Column>
@@ -752,9 +808,20 @@ export function PiProgramLibraryView({
           />
         </Column>
         <Column width="content">
-          <DateFilterButton value={dateFilter} onChange={setDateFilter} showPermanents />
+          <DateFilterButton value={dateFilter} onChange={setDateFilter} showPermanents showUploadDate />
         </Column>
       </Columns>
+      {activeSystem.systemKind === "sipsi" && availableTags.length > 0 && (
+        <Select
+          stretch
+          value={filterTag}
+          onChange={setFilterTag}
+          options={[
+            { value: "all", label: intl.formatMessage({ defaultMessage: "All tags", description: "All tags filter option for SiPSi" }) },
+            ...availableTags.map((t) => ({ value: t, label: t })),
+          ]}
+        />
+      )}
 
       {/* Sort & View Mode Row */}
       <Columns spacing="1u" alignY="center">
@@ -767,9 +834,10 @@ export function PiProgramLibraryView({
           <Select
             stretch
             value={sortBy}
-            onChange={(v) => setSortBy(v as "date" | "type" | "name")}
+            onChange={(v) => setSortBy(v as "date" | "uploaded" | "type" | "name")}
             options={[
               { value: "date", label: intl.formatMessage({ defaultMessage: "Date", description: "Sort by date" }) },
+              { value: "uploaded", label: intl.formatMessage({ defaultMessage: "Upload date", description: "Sort by upload date" }) },
               { value: "type", label: intl.formatMessage({ defaultMessage: "Type", description: "Sort by type" }) },
               { value: "name", label: intl.formatMessage({ defaultMessage: "Name", description: "Sort by name" }) },
             ]}
@@ -926,6 +994,7 @@ export function PiProgramLibraryView({
                       >
                         <div
                           style={{
+                            position: "relative",
                             width: "100%",
                             aspectRatio: "16 / 10",
                             borderRadius: 6,
@@ -934,7 +1003,33 @@ export function PiProgramLibraryView({
                             backgroundPosition: "center",
                             backgroundColor: "#e5e7eb",
                           }}
-                        />
+                        >
+                          {(isSissiSystem || activeSystem.systemKind === "sipsi") && (
+                            <span
+                              title={
+                                item.enabled
+                                  ? intl.formatMessage({ defaultMessage: "Enabled in playlist", description: "Enabled tooltip" })
+                                  : intl.formatMessage({ defaultMessage: "Disabled in playlist", description: "Disabled tooltip" })
+                              }
+                              style={{
+                                position: "absolute",
+                                top: 4,
+                                left: 4,
+                                background: item.enabled ? "rgba(22, 163, 74, 0.9)" : "rgba(75, 85, 99, 0.85)",
+                                color: "#ffffff",
+                                fontSize: "10px",
+                                fontWeight: 700,
+                                padding: "2px 6px",
+                                borderRadius: 4,
+                                lineHeight: 1.2,
+                              }}
+                            >
+                              {item.enabled
+                                ? intl.formatMessage({ defaultMessage: "●", description: "Enabled dot symbol" })
+                                : intl.formatMessage({ defaultMessage: "○", description: "Disabled dot symbol" })}
+                            </span>
+                          )}
+                        </div>
                         <Text size="xsmall" lineClamp={1}>
                           <strong>{item.title}</strong>
                         </Text>
@@ -954,8 +1049,6 @@ export function PiProgramLibraryView({
                   const isCurrentDesign = Boolean(hasCanvaId && currentDesignId && item.canva?.designId === currentDesignId);
                   const isTargeted = activeOverwrite?.itemId === item.id;
                   const isGraphic = item.kind === "graphic" || item.kind === "atem";
-                  const isExpanded = expandedItemId === item.id;
-                  const designId = item.canva?.designId;
                   const thumbUrl = getPiProgramOriginalAssetUrl(item, 1, { gatewayUrl: activeSystem.gatewayUrl });
 
                   const updatedLabel = item.createdAt ? String(item.createdAt).replace("T", " ").slice(0, 16) : "";
@@ -963,6 +1056,15 @@ export function PiProgramLibraryView({
                   return (
                     <div
                       key={item.id}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => setSelectedThumbItem(item)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          setSelectedThumbItem(item);
+                        }
+                      }}
                       draggable={isSissiSystem}
                       onDragStart={() => setDraggedItem({ id: item.id, playlistKey: group.key })}
                       onDragOver={(e) => {
@@ -983,7 +1085,7 @@ export function PiProgramLibraryView({
                         setDragOverId(null);
                       }}
                       style={{
-                        cursor: isSissiSystem ? "grab" : undefined,
+                        cursor: isSissiSystem ? "grab" : "pointer",
                         borderRadius: "10px",
                         border: dragOverId === item.id
                           ? "2px dashed #7C3AED"
@@ -1022,17 +1124,33 @@ export function PiProgramLibraryView({
                                     <Title size="small">{item.title}</Title>
                                   </Column>
                                   <Column width="content">
-                                    {isGraphic ? (
-                                      <Badge
-                                        tone="positive"
-                                        text={intl.formatMessage({ defaultMessage: "ATEM GRAPHIC", description: "ATEM graphic badge" })}
-                                      />
-                                    ) : (
-                                      <Badge
-                                        tone={hasCanvaId ? "positive" : "contrast"}
-                                        text={item.kind.toUpperCase()}
-                                      />
-                                    )}
+                                    <Columns spacing="0.5u" alignY="center">
+                                      {(isSissiSystem || activeSystem.systemKind === "sipsi") && (
+                                        <Column width="content">
+                                          <Badge
+                                            tone={item.enabled ? "positive" : "contrast"}
+                                            text={
+                                              item.enabled
+                                                ? intl.formatMessage({ defaultMessage: "● Enabled", description: "Enabled in playlist badge" })
+                                                : intl.formatMessage({ defaultMessage: "○ Disabled", description: "Disabled in playlist badge" })
+                                            }
+                                          />
+                                        </Column>
+                                      )}
+                                      <Column width="content">
+                                        {isGraphic ? (
+                                          <Badge
+                                            tone="positive"
+                                            text={intl.formatMessage({ defaultMessage: "ATEM GRAPHIC", description: "ATEM graphic badge" })}
+                                          />
+                                        ) : (
+                                          <Badge
+                                            tone={hasCanvaId ? "positive" : "contrast"}
+                                            text={item.kind.toUpperCase()}
+                                          />
+                                        )}
+                                      </Column>
+                                    </Columns>
                                   </Column>
                                 </Columns>
                                 <Text size="xsmall" tone="tertiary">
@@ -1046,53 +1164,49 @@ export function PiProgramLibraryView({
                                     },
                                   )}
                                 </Text>
+                                {item.tags && item.tags.length > 0 && (
+                                  <div style={{ display: "flex", flexWrap: "wrap", gap: "4px" }}>
+                                    {item.tags.map((tag) => (
+                                      <Badge key={tag} tone="info" text={tag} />
+                                    ))}
+                                  </div>
+                                )}
                               </Rows>
                             </Column>
                           </Columns>
 
-                    <Columns spacing="1u" alignY="center">
-                      {hasCanvaId && designId && (
+                    <div onClick={(e) => e.stopPropagation()}>
+                      <Columns spacing="1u" alignY="center">
+                        {(isSissiSystem || activeSystem.systemKind === "sipsi") && (
+                          <Column>
+                            <Button
+                              variant="secondary"
+                              size="small"
+                              stretch
+                              loading={togglingEnabledId === item.id}
+                              disabled={!canTogglePlaylistEnabled || Boolean(togglingEnabledId)}
+                              onClick={() => void handleToggleItemEnabled(item)}
+                            >
+                              {item.enabled
+                                ? intl.formatMessage({ defaultMessage: "Disable", description: "Disable item in playlist" })
+                                : intl.formatMessage({ defaultMessage: "Enable", description: "Enable item in playlist" })}
+                            </Button>
+                          </Column>
+                        )}
                         <Column>
                           <Button
                             variant="secondary"
                             size="small"
                             stretch
-                            onClick={() => handleOpenOriginalInCanva(designId)}
+                            onClick={() => handleToggleOverwrite(item)}
                           >
-                            {intl.formatMessage({ defaultMessage: "Open (C)", description: "Open original design in Canva" })}
+                            {isTargeted
+                              ? intl.formatMessage({ defaultMessage: "Cancel overwrite", description: "Cancel overwrite" })
+                              : intl.formatMessage({ defaultMessage: "Overwrite", description: "Set item as overwrite target" })}
                           </Button>
                         </Column>
-                      )}
-                      <Column>
-                        <Button
-                          variant="secondary"
-                          size="small"
-                          stretch
-                          onClick={() => handleToggleOverwrite(item)}
-                        >
-                          {isTargeted
-                            ? intl.formatMessage({ defaultMessage: "Cancel overwrite", description: "Cancel overwrite" })
-                            : intl.formatMessage({ defaultMessage: "Target overwrite", description: "Set item as overwrite target" })}
-                        </Button>
-                      </Column>
-                      <Column width="content">
-                        <Button
-                          variant="tertiary"
-                          size="small"
-                          onClick={() => setExpandedItemId(isExpanded ? null : item.id)}
-                        >
-                          {isExpanded
-                            ? intl.formatMessage({ defaultMessage: "Hide details", description: "Hide item details" })
-                            : intl.formatMessage({ defaultMessage: "Details & ATEM", description: "Show item details and ATEM options" })}
-                        </Button>
-                      </Column>
-                    </Columns>
-
-                    {isExpanded && (
-                      <Box padding="1.5u" background="surface">
-                        {renderDetailsContent(item)}
-                      </Box>
-                    )}
+                      </Columns>
+                    </div>
                   </Rows>
                       </Box>
                     </div>
@@ -1158,19 +1272,91 @@ export function PiProgramLibraryView({
                 }}
               />
 
+              <Rows spacing="1u">
+                <Text size="xsmall" tone="secondary">
+                  {intl.formatMessage({ defaultMessage: "ID: {id}", description: "Item ID in detail dialog" }, { id: selectedThumbItem.id })}
+                </Text>
+                {selectedThumbItem.creator && (
+                  <Text size="xsmall" tone="secondary">
+                    {intl.formatMessage({ defaultMessage: "Creator: {creator}", description: "Item creator in detail dialog" }, { creator: selectedThumbItem.creator })}
+                  </Text>
+                )}
+                {selectedThumbItem.createdAt && (
+                  <Text size="xsmall" tone="secondary">
+                    {intl.formatMessage(
+                      { defaultMessage: "Uploaded: {date}", description: "Item upload date in detail dialog" },
+                      { date: String(selectedThumbItem.createdAt).replace("T", " ").slice(0, 16) },
+                    )}
+                  </Text>
+                )}
+                {Array.isArray(selectedThumbItem.useAt) && selectedThumbItem.useAt.length > 0 && (
+                  <Text size="xsmall" tone="secondary">
+                    {intl.formatMessage(
+                      { defaultMessage: "Usage: {dates}", description: "Item usage dates in detail dialog" },
+                      { dates: selectedThumbItem.useAt.join(", ") },
+                    )}
+                  </Text>
+                )}
+                {(selectedThumbItem.canva?.pageCount || selectedThumbItem.steps?.length) && (
+                  <Text size="xsmall" tone="secondary">
+                    {intl.formatMessage(
+                      { defaultMessage: "Pages / steps: {count}", description: "Page or step count in detail dialog" },
+                      { count: selectedThumbItem.canva?.pageCount || selectedThumbItem.steps?.length || 0 },
+                    )}
+                  </Text>
+                )}
+              </Rows>
+
+              {selectedThumbItem.tags && selectedThumbItem.tags.length > 0 && (
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                  {selectedThumbItem.tags.map((tag) => (
+                    <Badge key={tag} tone="info" text={tag} />
+                  ))}
+                </div>
+              )}
+
+              {selectedThumbItem.canva?.designId && /^[a-zA-Z0-9_-]{3,64}$/.test(selectedThumbItem.canva.designId) && (
+                <Text size="xsmall" tone="secondary">
+                  {intl.formatMessage({
+                    defaultMessage: "This asset was created from Canva Design.",
+                    description: "Canva Design origin note in PiProgram detail dialog",
+                  })}
+                </Text>
+              )}
+
               <Columns spacing="1u">
-                {selectedThumbItem.canva?.designId && /^[a-zA-Z0-9_-]{3,64}$/.test(selectedThumbItem.canva.designId) && (
+                {(isSissiSystem || activeSystem.systemKind === "sipsi") && (
                   <Column>
                     <Button
                       variant="secondary"
                       size="small"
                       stretch
-                      onClick={() => handleOpenOriginalInCanva(selectedThumbItem.canva!.designId!)}
+                      loading={togglingEnabledId === selectedThumbItem.id}
+                      disabled={!canTogglePlaylistEnabled || Boolean(togglingEnabledId)}
+                      onClick={() => void handleToggleItemEnabled(selectedThumbItem)}
                     >
-                      {intl.formatMessage({ defaultMessage: "Open (C)", description: "Open original design in Canva" })}
+                      {selectedThumbItem.enabled
+                        ? intl.formatMessage({ defaultMessage: "Disable", description: "Disable item in playlist" })
+                        : intl.formatMessage({ defaultMessage: "Enable", description: "Enable item in playlist" })}
                     </Button>
                   </Column>
                 )}
+                {(() => {
+                  const canvaDesignId = selectedThumbItem.canva?.designId;
+                  if (!canvaDesignId || !/^[a-zA-Z0-9_-]{3,64}$/.test(canvaDesignId)) return null;
+                  return (
+                    <Column>
+                      <Button
+                        variant="secondary"
+                        size="small"
+                        stretch
+                        onClick={() => handleOpenOriginalInCanva(canvaDesignId)}
+                      >
+                        {intl.formatMessage({ defaultMessage: "Open Canva Design", description: "Open original design in Canva" })}
+                      </Button>
+                    </Column>
+                  );
+                })()}
                 <Column>
                   <Button
                     variant="secondary"
@@ -1180,7 +1366,7 @@ export function PiProgramLibraryView({
                   >
                     {activeOverwrite?.itemId === selectedThumbItem.id
                       ? intl.formatMessage({ defaultMessage: "Cancel overwrite", description: "Cancel overwrite" })
-                      : intl.formatMessage({ defaultMessage: "Target overwrite", description: "Set item as overwrite target" })}
+                      : intl.formatMessage({ defaultMessage: "Overwrite", description: "Set item as overwrite target" })}
                   </Button>
                 </Column>
               </Columns>

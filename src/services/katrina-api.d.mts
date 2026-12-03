@@ -6,6 +6,14 @@ export interface SlideSnippets {
   full_slide_block: string;
 }
 
+export interface KatrinaTenant {
+  id: string;
+  name: string;
+  is_default?: boolean;
+  auth_mode?: string;
+  public_url?: string;
+}
+
 export interface EventItem {
   id: string;
   series_id?: string;
@@ -21,11 +29,19 @@ export interface EventItem {
   link_url?: string;
   description_clean?: string;
   slide_snippets?: SlideSnippets;
+  _sourceId?: string;
+  _sourceName?: string;
+  _tenantId?: string;
+  _tenantName?: string;
 }
 
-export function getKatrinaBaseUrl(): string;
+export function getKatrinaBaseUrl(baseUrl?: string): string;
+
+export function fetchKatrinaTenants(baseUrl?: string): Promise<KatrinaTenant[]>;
 
 export function fetchEvents(params?: {
+  baseUrl?: string;
+  tenantId?: string;
   startDate?: string;
   endDate?: string;
   category?: string;
@@ -35,8 +51,13 @@ export function fetchEvents(params?: {
   limit?: number;
 }): Promise<{ total: number; items: EventItem[] }>;
 
-export function fetchEvent(id: string): Promise<EventItem>;
+export function fetchEvent(id: string, options?: { baseUrl?: string; tenantId?: string }): Promise<EventItem>;
 
-export function fetchCategories(): Promise<{ categories: string[]; main_groups: any[] }>;
+export function fetchCategories(options?: { baseUrl?: string; tenantId?: string }): Promise<{
+  categories: string[];
+  main_groups: { id: string; name: string }[];
+}>;
 
-export function fetchVenues(): Promise<{ venues: { id: string; name: string; address?: string }[] }>;
+export function fetchVenues(options?: { baseUrl?: string; tenantId?: string }): Promise<{
+  venues: { id: string; name: string; address?: string }[];
+}>;

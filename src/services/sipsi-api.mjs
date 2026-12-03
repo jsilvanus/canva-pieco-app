@@ -39,9 +39,11 @@ const MOCK_LEAFLETS = [
     enableOn: "2026-11-29",
     disableOn: "2026-12-05",
     isActive: true,
+    tags: ["Messu", "Adventti"],
     designId: "canva_mock_1",
     thumbnailUrl: MOCK_SIPSI_SVG("Adventti A4", "#6D28D9"),
     pdfUrl: "/api/v1/leaflets/leaflet_mock_1/pdf",
+    creator: "Matti Meikäläinen",
     createdAt: "2026-11-25T10:00:00",
     updatedAt: "2026-11-25T10:00:00",
   },
@@ -56,9 +58,11 @@ const MOCK_LEAFLETS = [
     enableOn: "2026-12-03",
     disableOn: "2026-12-26",
     isActive: true,
+    tags: ["Musiikki", "Joulu"],
     designId: null,
     thumbnailUrl: MOCK_SIPSI_SVG("Joululaulut", "#1D4ED8"),
     pdfUrl: "/api/v1/leaflets/leaflet_mock_2/pdf",
+    creator: "Kanttori Korhonen",
     createdAt: "2026-11-28T12:00:00",
     updatedAt: "2026-11-28T12:00:00",
   },
@@ -71,6 +75,7 @@ export async function listSipsiLeaflets({
   baseUrl,
   includeInactive = true,
   q = "",
+  tag = "",
   fetch: fetchFn = globalThis.fetch,
 } = {}) {
   let leafletsUrl = "";
@@ -84,6 +89,7 @@ export async function listSipsiLeaflets({
   const params = new URLSearchParams();
   if (includeInactive) params.set("includeInactive", "true");
   if (q && q.trim()) params.set("q", q.trim());
+  if (tag && tag.trim()) params.set("tag", tag.trim());
   const qs = params.toString() ? `?${params.toString()}` : "";
 
   const token = await getBearerToken().catch(() => null);
@@ -102,6 +108,73 @@ export async function listSipsiLeaflets({
   }
 }
 /**
+ * Lists distinct leaflet tags from SiPSi (`GET /api/v1/leaflets/tags`).
+ */
+export async function listSipsiTags({
+  baseUrl,
+  includeInactive = true,
+  q = "",
+  fetch: fetchFn = globalThis.fetch,
+} = {}) {
+  let leafletsUrl = "";
+  try {
+    leafletsUrl = resolveLeafletsUrl(baseUrl);
+  } catch {
+    if (CONFIG.isDev) {
+      return [...new Set(MOCK_LEAFLETS.flatMap((l) => l.tags || []))].sort((a, b) => a.localeCompare(b));
+    }
+    return [];
+  }
+
+  const params = new URLSearchParams();
+  if (includeInactive) params.set("includeInactive", "true");
+  if (q && q.trim()) params.set("q", q.trim());
+  const qs = params.toString() ? `?${params.toString()}` : "";
+
+  const token = await getBearerToken().catch(() => null);
+  const headers = { Accept: "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+
+  try {
+    const res = await fetchFn(`${leafletsUrl}/tags${qs}`, { method: "GET", headers });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return Array.isArray(data?.items) ? data.items : [];
+  } catch {
+    if (CONFIG.isDev) {
+      return [...new Set(MOCK_LEAFLETS.flatMap((l) => l.tags || []))].sort((a, b) => a.localeCompare(b));
+    }
+    return [];
+  }
+}
+
+/**
+ * Enables or disables a SiPSi leaflet (`PATCH /api/v1/leaflets/:id` with `{ isActive }`).
+ */
+export async function setSipsiLeafletActive({ baseUrl, leafletId, isActive, fetch: customFetch = fetch }) {
+  if (!leafletId) throw new SipsiError("Leaflet ID is required.", 400);
+  const leafletsUrl = resolveLeafletsUrl(baseUrl);
+  if (!leafletsUrl) {
+    if (CONFIG.isDev) return { id: leafletId, isActive: Boolean(isActive), isSimulated: true };
+    throw new SipsiError("SiPSi service URL is not configured.", 400);
+  }
+  const token = await getBearerToken();
+  const res = await customFetch(`${leafletsUrl}/${encodeURIComponent(leafletId)}`, {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify({ isActive: Boolean(isActive) }),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new SipsiError(body?.error || body?.message || `SiPSi update failed (${res.status})`, res.status, body);
+  }
+  return await res.json().catch(() => ({ id: leafletId, isActive: Boolean(isActive) }));
+}
+
+/**
  * Publishes an exported Canva PDF brochure to SiPSi:
  * 1. Creates (or updates) the leaflet metadata (`POST /api/v1/leaflets` or `PATCH /api/v1/leaflets/:id`)
  * 2. Downloads the Canva-exported PDF from `pdfUrl`
@@ -114,6 +187,7 @@ export async function publishLeafletToSipsi({
   sides = "one-sided",
   enableOn = null,
   disableOn = null,
+  tags,
   designId = null,
   pdfUrl,
   leafletId = null,
@@ -148,6 +222,7 @@ export async function publishLeafletToSipsi({
       sides,
       ...(enableOn ? { enableOn } : {}),
       ...(disableOn ? { disableOn } : {}),
+      ...(Array.isArray(tags) ? { tags: tags.map((t) => String(t).trim()).filter(Boolean) } : {}),
       ...(designId ? { designId } : {}),
     }),
   });

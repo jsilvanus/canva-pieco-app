@@ -8,9 +8,11 @@ type Props = {
   value: DateTimeFilter;
   onChange: (next: DateTimeFilter) => void;
   showPermanents?: boolean;
+  showUploadDate?: boolean;
+  uploadDateOnly?: boolean;
 };
 
-export function DateFilterButton({ value, onChange, showPermanents = true }: Props) {
+export function DateFilterButton({ value, onChange, showPermanents = true, showUploadDate = false, uploadDateOnly = false }: Props) {
   const intl = useIntl();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<DateTimeFilter>(value);
@@ -38,8 +40,20 @@ export function DateFilterButton({ value, onChange, showPermanents = true }: Pro
   const handleSave = () => {
     onChange(
       draft.permanentOnly
-        ? { start: "", end: "", permanentOnly: true }
-        : { start: draft.start.trim(), end: draft.end.trim(), permanentOnly: false },
+        ? {
+            start: "",
+            end: "",
+            permanentOnly: true,
+            uploadStart: (draft.uploadStart ?? "").trim(),
+            uploadEnd: (draft.uploadEnd ?? "").trim(),
+          }
+        : {
+            start: draft.start.trim(),
+            end: draft.end.trim(),
+            permanentOnly: false,
+            uploadStart: (draft.uploadStart ?? "").trim(),
+            uploadEnd: (draft.uploadEnd ?? "").trim(),
+          },
     );
     setOpen(false);
   };
@@ -117,9 +131,19 @@ export function DateFilterButton({ value, onChange, showPermanents = true }: Pro
           <Rows spacing="1u">
             <Text size="small">
               <strong>
-                {intl.formatMessage({ defaultMessage: "Date & time filter", description: "Date filter popover title" })}
+                {uploadDateOnly
+                  ? intl.formatMessage({ defaultMessage: "Upload date filter", description: "Upload date filter popover title" })
+                  : intl.formatMessage({ defaultMessage: "Date & time filter", description: "Date filter popover title" })}
               </strong>
             </Text>
+
+            {showUploadDate && !uploadDateOnly && (
+              <Text size="xsmall" tone="secondary">
+                <strong>
+                  {intl.formatMessage({ defaultMessage: "Usage date", description: "Usage date section label" })}
+                </strong>
+              </Text>
+            )}
 
             <Rows spacing="0.5u">
               <Text size="xsmall" tone="secondary">
@@ -159,6 +183,36 @@ export function DateFilterButton({ value, onChange, showPermanents = true }: Pro
                   />
                 </Column>
               </Columns>
+            )}
+
+            {showUploadDate && !uploadDateOnly && (
+              <>
+                <Text size="xsmall" tone="secondary">
+                  <strong>
+                    {intl.formatMessage({ defaultMessage: "Upload date", description: "Upload date section label" })}
+                  </strong>
+                </Text>
+                <Rows spacing="0.5u">
+                  <Text size="xsmall" tone="secondary">
+                    {intl.formatMessage({ defaultMessage: "Uploaded from", description: "Upload start datetime label" })}
+                  </Text>
+                  <TextInput
+                    value={draft.uploadStart ?? ""}
+                    placeholder={placeholder}
+                    onChange={(val) => setDraft((prev) => ({ ...prev, uploadStart: val }))}
+                  />
+                </Rows>
+                <Rows spacing="0.5u">
+                  <Text size="xsmall" tone="secondary">
+                    {intl.formatMessage({ defaultMessage: "Uploaded until", description: "Upload end datetime label" })}
+                  </Text>
+                  <TextInput
+                    value={draft.uploadEnd ?? ""}
+                    placeholder={placeholder}
+                    onChange={(val) => setDraft((prev) => ({ ...prev, uploadEnd: val }))}
+                  />
+                </Rows>
+              </>
             )}
 
             <Columns spacing="1u" alignY="center">

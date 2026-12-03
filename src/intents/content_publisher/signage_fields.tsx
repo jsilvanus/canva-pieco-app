@@ -99,6 +99,26 @@ export function SignageFields({
         )}
       />
 
+      <FormField
+        label={intl.formatMessage({ defaultMessage: "Seconds per image (set all)", description: "Label of the global seconds-per-image field for signage" })}
+        labelMarker="optional"
+        description={intl.formatMessage({
+          defaultMessage: "Applies to every image page without its own time (1–3600 s). Leave empty to use the screen default.",
+          description: "Help text under the global seconds-per-image field",
+        })}
+        value={signage.secondsAll}
+        error={showErrors && (secondsAllInvalid || errors.includes("seconds"))}
+        control={(props) => (
+          <NumberInput
+            {...props}
+            min={1}
+            max={3600}
+            step={1}
+            onChange={(val) => onChange({ secondsAll: val === undefined || Number.isNaN(val) ? undefined : Math.trunc(val) })}
+          />
+        )}
+      />
+
       <Columns spacing="1u">
         <Column>
           <FormField
@@ -125,33 +145,13 @@ export function SignageFields({
       </Columns>
 
       <Checkbox
-        label={intl.formatMessage({ defaultMessage: "Enable now", description: "Puts the published slides live on the signage screen at once" })}
+        label={intl.formatMessage({ defaultMessage: "Enabled", description: "Puts the published slides live on the signage screen at once" })}
         description={canOperate
           ? intl.formatMessage({ defaultMessage: "Off: add disabled. On: put the slides on screen right away.", description: "Explains the signage live switch" })
           : intl.formatMessage({ defaultMessage: "You can publish to this screen, but need the operate right to put content live.", description: "Explains why signage live activation is unavailable" })}
         checked={signage.enableNow === true}
         disabled={!canOperate}
         onChange={(_, checked) => onChange({ enableNow: checked })}
-      />
-
-      <FormField
-        label={intl.formatMessage({ defaultMessage: "Seconds per image (set all)", description: "Label of the global seconds-per-image field for signage" })}
-        labelMarker="optional"
-        description={intl.formatMessage({
-          defaultMessage: "Applies to every image page without its own time (1–3600 s). Leave empty to use the screen default.",
-          description: "Help text under the global seconds-per-image field",
-        })}
-        value={signage.secondsAll}
-        error={showErrors && (secondsAllInvalid || errors.includes("seconds"))}
-        control={(props) => (
-          <NumberInput
-            {...props}
-            min={1}
-            max={3600}
-            step={1}
-            onChange={(val) => onChange({ secondsAll: val === undefined || Number.isNaN(val) ? undefined : Math.trunc(val) })}
-          />
-        )}
       />
     </Rows>
   );

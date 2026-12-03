@@ -41,6 +41,17 @@ export function insertTextIntoDesign(opts: {
   text?: string;
   elements?: { type: string; text: string }[];
 }>;
+export function insertOrUpdateEventElements(opts?: {
+  blocks?: { key?: string; text: string; bold?: boolean }[];
+  autoUpdate?: boolean;
+  kind?: "event" | "event_list";
+  sourceId?: string;
+}): Promise<{
+  status: string;
+  mode: string;
+  updated?: boolean;
+  blocks: { key: string; text: string; bold: boolean }[];
+}>;
 export function insertColorSwatchIntoDesign(opts: { hex: string; label?: string }): Promise<{ status: string; color?: string }>;
 export function autofillDesignWithAnnoTable(dataTable: unknown): Promise<{ status: string }>;
 export function importImageUrlIntoDesign(opts: { url: string; title?: string; mimeType?: string }): Promise<{ status: string }>;

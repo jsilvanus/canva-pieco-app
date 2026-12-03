@@ -29,10 +29,14 @@ export type PublishSettingsData = {
   designId?: string;
   /** Optional PiProgram itemId to overwrite in place. */
   overwriteItemId?: string;
+  /** Optional tags for PiProgram / PiGraphics / Valopankki exports. */
+  tags?: string[];
+  /** OIDC sign-in email used as creator metadata on export. */
+  creatorEmail?: string;
   signage?: SignageSettings;
   graphics?: { movement?: string };
   goLive?: GoLiveSettings;
-  print?: { description?: string; leafletId?: string; folded?: boolean; sides?: "one-sided" | "two-sided-long-edge" | "two-sided-short-edge"; enableOn?: string; disableOn?: string };
+  print?: { description?: string; leafletId?: string; folded?: boolean; sides?: "one-sided" | "two-sided-long-edge" | "two-sided-short-edge"; enableOn?: string; disableOn?: string; tags?: string[] };
   valopankki?: {
     valopankkiUrl?: string;
     collectionId?: string;
@@ -42,6 +46,8 @@ export type PublishSettingsData = {
     usesPhotos?: boolean;
     photographerName?: string;
     usedAssetIds?: string[];
+    /** Optional asset creation date (YYYY-MM-DD) saved as metadata in Valopankki. */
+    createdAt?: string;
   };
 };
 export type GoLiveSettings = { on: boolean; feed: string; piOutput: string; projector: string; ftb: boolean };
@@ -56,7 +62,7 @@ export function decodePublishRef(publishRef: string | undefined): PublishSetting
 export function buildPushPayload(
   settings: PublishSettingsData,
   pages: { url: string; pageNumber: number; name?: string }[],
-): { title: string; target: string; orientation?: "landscape" | "portrait"; useAt?: string; designId?: string; itemId?: string; pages: { url: string; pageNumber: number; name?: string }[] };
+): { title: string; target: string; orientation?: "landscape" | "portrait"; useAt?: string; designId?: string; itemId?: string; tags?: string[]; creator?: string; pages: { url: string; pageNumber: number; name?: string }[] };
 
 export type SignageSettings = {
   screenId: string;

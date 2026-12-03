@@ -11,9 +11,12 @@ type Props = {
   value: string;
   options: Option[];
   onChange: (next: string) => void;
+  title?: string;
+  ariaLabel?: string;
+  iconKind?: "filter" | "pin";
 };
 
-export function TypeFilterButton({ value, options, onChange }: Props) {
+export function TypeFilterButton({ value, options, onChange, title, ariaLabel, iconKind = "filter" }: Props) {
   const intl = useIntl();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(value);
@@ -49,7 +52,7 @@ export function TypeFilterButton({ value, options, onChange }: Props) {
     setOpen(false);
   };
 
-  const buttonLabel = intl.formatMessage({
+  const buttonLabel = ariaLabel || intl.formatMessage({
     defaultMessage: "Filter by type",
     description: "Aria label for type filter button",
   });
@@ -66,7 +69,14 @@ export function TypeFilterButton({ value, options, onChange }: Props) {
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
+      {iconKind === "pin" ? (
+        <>
+          <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+          <circle cx="12" cy="10" r="3" />
+        </>
+      ) : (
+        <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
+      )}
     </svg>
   );
 
@@ -110,7 +120,7 @@ export function TypeFilterButton({ value, options, onChange }: Props) {
           <Rows spacing="1u">
             <Text size="small">
               <strong>
-                {intl.formatMessage({ defaultMessage: "Filter type", description: "Type filter popover title" })}
+                {title || intl.formatMessage({ defaultMessage: "Filter type", description: "Type filter popover title" })}
               </strong>
             </Text>
 

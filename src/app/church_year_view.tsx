@@ -619,7 +619,7 @@ export function ChurchYearView({ notify }: Props) {
           {/* 7. Kertosäe (Psalm refrain) */}
           {kertosaakeet.length > 0 && (
             <InsertableCard
-              label={intl.formatMessage({ defaultMessage: "Kertosäe", description: "Psalm refrain label" })}
+              label={intl.formatMessage({ defaultMessage: "Refrain", description: "Psalm refrain label" })}
               preview={selectedKertosae}
               variantCount={kertosaakeet.length}
               selectedVariant={kertosaeIdx}
@@ -718,7 +718,7 @@ export function ChurchYearView({ notify }: Props) {
           {selectedVerse && (
             <InsertableCard
               label={intl.formatMessage(
-                { defaultMessage: "Hallelujasäe / Psalmilause{ref}", description: "Mass hallelujah or psalm verse label" },
+                { defaultMessage: "Alleluia / Psalm verse{ref}", description: "Mass hallelujah or psalm verse label" },
                 { ref: selectedVerse.reference ? ` — ${selectedVerse.reference}` : "" },
               )}
               preview={selectedVerse.text}
@@ -780,7 +780,7 @@ export function ChurchYearView({ notify }: Props) {
           {/* 11. Kiitosrukous (prayer after eucharist) */}
           {kiitosrukoukset.length > 0 && (
             <InsertableCard
-              label={intl.formatMessage({ defaultMessage: "Kiitosrukous", description: "Prayer after eucharist" })}
+              label={intl.formatMessage({ defaultMessage: "Prayer of thanksgiving", description: "Prayer after eucharist" })}
               preview={selectedKiitosrukous}
               variantCount={kiitosrukoukset.length}
               selectedVariant={kiitosIdx}

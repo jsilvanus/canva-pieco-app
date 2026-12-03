@@ -214,6 +214,8 @@ const MOCK_PLAYLIST_ENTRIES = Object.freeze({
       seconds: 10,
       width: 1920,
       height: 1080,
+      addedAt: "2026-12-01T10:15:00Z",
+      creator: "Matti Meikäläinen",
       canvaDesignId: "canva_mock_1",
       useAt: "2026-11-29",
       assetUrl: MOCK_PLAYLIST_SVG("1. adventin messu", "#4C1D95"),
@@ -228,6 +230,8 @@ const MOCK_PLAYLIST_ENTRIES = Object.freeze({
       seconds: 12,
       width: 1920,
       height: 1080,
+      addedAt: "2026-12-02T14:30:00Z",
+      creator: "Anna Virtanen",
       useAt: "2026-12-03/2026-12-15",
       assetUrl: MOCK_PLAYLIST_SVG("Joululaulut", "#1E3A8A"),
       thumbnailUrl: MOCK_PLAYLIST_SVG("Joululaulut", "#1E3A8A"),
@@ -243,6 +247,8 @@ const MOCK_PLAYLIST_ENTRIES = Object.freeze({
       seconds: 15,
       width: 1080,
       height: 1920,
+      addedAt: "2026-11-28T09:00:00Z",
+      creator: "Kappelin vahtimestari",
       useAt: null,
       assetUrl: MOCK_PLAYLIST_SVG("Kappeli tiedote", "#065F46"),
       thumbnailUrl: MOCK_PLAYLIST_SVG("Kappeli tiedote", "#065F46"),
@@ -258,6 +264,8 @@ const MOCK_PLAYLIST_ENTRIES = Object.freeze({
       seconds: 10,
       width: 1920,
       height: 1080,
+      addedAt: "2026-12-01T18:00:00Z",
+      creator: "Viestintä",
       canvaDesignId: "canva_mock_1",
       useAt: "2026-11-29/2026-12-06",
       assetUrl: MOCK_PLAYLIST_SVG("Etusivun nosto", "#7E003E"),
@@ -301,11 +309,28 @@ export async function reorderScreenPlaylist(screenId, entryIds, options = {}) {
 }
 
 /**
+ * Enables or disables an entry in a Sissi screen or view playlist (`PATCH /api/v1/screens/:screenId/entries/:entryId`).
+ */
+export async function setScreenEntryEnabled(screenId, entryId, enabled, options = {}) {
+  if (!screenId) throw new SignageError("SCREEN_NOT_FOUND", 404, "Screen ID is required");
+  if (!entryId) throw new SignageError("ENTRY_NOT_FOUND", 404, "Entry ID is required");
+  if (await useMock(options)) {
+    return { ok: true, screenId, entryId, enabled: Boolean(enabled), isSimulated: true };
+  }
+  if (!resolveBaseUrl(options)) throw notConfigured();
+  return apiRequest(`/screens/${encodeURIComponent(screenId)}/entries/${encodeURIComponent(entryId)}`, {
+    ...options,
+    method: "PATCH",
+    body: { enabled: Boolean(enabled) },
+  });
+}
+
+/**
  * Starts a push (202). `enabled` false (default) adds the slides disabled; true puts them live at once.
  * `pages` are `{ pageNumber, url, kind?, seconds? }` in play order.
  * Resolves with { pushId, taskId, state, screenId }. Follow it with waitForSignagePush().
  */
-export async function pushSignage({ screenId, mode = "append", enabled = false, title, pages }, options = {}) {
+export async function pushSignage({ screenId, mode = "append", enabled = false, title, pages, overwriteEntryId = null, canvaDesignId = null }, options = {}) {
   if (await useMock(options)) {
     const pushId = `sim_${Date.now()}_${mockPushes.size}`;
     mockPushes.set(pushId, { startedAt: (options.now || Date.now)(), total: pages.length, screenId });
@@ -320,6 +345,8 @@ export async function pushSignage({ screenId, mode = "append", enabled = false, 
       mode,
       enabled,
       title,
+      ...(overwriteEntryId ? { overwriteEntryId } : {}),
+      ...(canvaDesignId ? { canvaDesignId } : {}),
       pages: pages.map((p) => ({
         pageNumber: p.pageNumber,
         url: p.url,

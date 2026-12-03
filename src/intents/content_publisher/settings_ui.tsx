@@ -3,13 +3,13 @@ import { useIntl } from "react-intl";
 import { Alert, Badge, Box, Button, Checkbox, Columns, Column, DateInput, FormField, Rows, Select, Text, TextInput, Title } from "@canva/app-ui-kit";
 import type { DateObj } from "@canva/app-ui-kit";
 import type { OutputType, RenderSettingsUiRequest, SettingsUiContext } from "@canva/intents/content";
-import { BUILD_VERSION } from "../../build-version.mjs";
 import { CONFIG } from "../../config.mjs";
 import { loadAccount, signIn, signOut } from "../../services/auth.mjs";
 import type { Account } from "../../services/auth.mjs";
 import { loadConnectionSummary } from "../../services/connection-status.mjs";
 import type { ConnectionItem } from "../../services/connection-status.mjs";
 import { ConnectionIndicator } from "../../app/connection_indicator";
+import { SettingsForm } from "../../app/settings_form";
 import { decodeDesignIdFromToken, readCachedDesignPageText, readDesignPageText } from "../../services/canva-sdk.mjs";
 import type { DesignPageText } from "../../services/canva-sdk.mjs";
 import { clearOverwriteTarget, getOverwriteTarget } from "../../services/gateway-api.mjs";
@@ -19,6 +19,7 @@ import type { DiscoveredExportTarget, ValopankkiInstance } from "../../services/
 import { listValopankkiCollections, getTrackedDesignAssets } from "../../services/valopankki-api.mjs";
 import type { TrackedDesignAsset, ValopankkiCollection } from "../../services/valopankki-api.d.mts";
 import { listScreens, listViews } from "../../services/signage-api.mjs";
+import { listSipsiTags } from "../../services/sipsi-api.mjs";
 import { decodePublishRef, encodePublishRef, targetById, validatePublishSettings } from "../publish-targets.mjs";
 import type { PublishSettingsData, SignageSettings } from "../publish-targets.mjs";
 import { SignageFields } from "./signage_fields";
@@ -26,7 +27,6 @@ import { ViewFields } from "./view_fields";
 import { GraphicsFields } from "./graphics_fields";
 import { GoLiveFields } from "./go_live_fields";
 import {
-  findScreenById,
   isScreenNotFoundPayload,
   isSignageTarget,
   mergeSignageSettings,
@@ -36,7 +36,6 @@ import {
   screenListLoaded,
 } from "./signage-publisher.mjs";
 import type { ScreenListState } from "./signage-publisher.mjs";
-import { TargetSummary } from "./target_summary";
 
 const toIso = (d?: DateObj) => (d ? `${d.year}-${String(d.month).padStart(2, "0")}-${String(d.day).padStart(2, "0")}` : "");
 const fromIso = (s?: string): DateObj | undefined => {
@@ -88,6 +87,7 @@ export function SettingsUi({ invocationContext, updatePublishSettings, registerO
   const [account, setAccount] = useState<Account>({ state: "off", name: "", rights: [], canWrite: true, canOperate: true });
   const [signingIn, setSigningIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [showSettings, setShowSettings] = useState(false);
   const [designTitle, setDesignTitle] = useState<string>(() => extractSelectionTitle(invocationContext.outputType));
   const [designId, setDesignId] = useState<string>(() => extractSelectionDesignId(invocationContext.outputType));
   const [overwriteTarget, setOverwriteTargetState] = useState<OverwriteTarget | null>(() => getOverwriteTarget());
@@ -96,14 +96,17 @@ export function SettingsUi({ invocationContext, updatePublishSettings, registerO
   const [valopankkiInstances, setValopankkiInstances] = useState<ValopankkiInstance[]>([]);
   const [valopankkiCollections, setValopankkiCollections] = useState<ValopankkiCollection[]>([]);
   const [trackedValopankkiAssets, setTrackedValopankkiAssets] = useState<TrackedDesignAsset[]>([]);
+  const [sipsiSuggestedTags, setSipsiSuggestedTags] = useState<string[]>([]);
+  const [tagDraft, setTagDraft] = useState<string>("");
+  const [showAllTags, setShowAllTags] = useState<boolean>(false);
   const [connections, setConnections] = useState<ConnectionItem[]>([
-    { key: "pi", symbol: "🖥", label: "Pi Library", count: 0, connected: false },
-    { key: "screens", symbol: "📺", label: "Info screens (Sissi)", count: 0, connected: false },
-    { key: "views", symbol: "🌐", label: "Web views (Sissi)", count: 0, connected: false },
-    { key: "print", symbol: "🖨", label: "Print service (SiPSi)", count: 0, connected: false },
+    { key: "pi", symbol: "🖥", label: intl.formatMessage({ defaultMessage: "Pi Library", description: "Connection label for Pi Library" }), count: 0, connected: false },
+    { key: "screens", symbol: "📺", label: intl.formatMessage({ defaultMessage: "Info screens (Sissi)", description: "Connection label for Sissi info screens" }), count: 0, connected: false },
+    { key: "views", symbol: "🌐", label: intl.formatMessage({ defaultMessage: "Web views (Sissi)", description: "Connection label for Sissi web views" }), count: 0, connected: false },
+    { key: "print", symbol: "🖨", label: intl.formatMessage({ defaultMessage: "Print service (SiPSi)", description: "Connection label for SiPSi print service" }), count: 0, connected: false },
   ]);
 
-  useEffect(() => {
+  const refreshDiscovery = useCallback(() => {
     void listDiscoveredExportTargets()
       .then((list) => setDiscoveredTargets(list))
       .catch(() => {});
@@ -112,6 +115,10 @@ export function SettingsUi({ invocationContext, updatePublishSettings, registerO
       .catch(() => {});
   }, []);
 
+  useEffect(() => {
+    refreshDiscovery();
+  }, [refreshDiscovery]);
+
   const signageUrl = CONFIG.signageUrl;
   const target = targetById(settings.targetId, { signageUrl, discoveredTargets });
   const isSignage = isSignageTarget(target);
@@ -119,6 +126,13 @@ export function SettingsUi({ invocationContext, updatePublishSettings, registerO
   const isPrint = target?.kind === "print" || target?.category === "print";
   const isValopankki = target?.kind === "valopankki";
   const isGraphics = target?.id === "pigraphics-stream";
+
+  useEffect(() => {
+    if (!isPrint || !target?.ingestUrl) return;
+    void listSipsiTags({ baseUrl: target.ingestUrl })
+      .then((list) => setSipsiSuggestedTags(list))
+      .catch(() => setSipsiSuggestedTags([]));
+  }, [isPrint, target?.ingestUrl]);
 
   useEffect(() => {
     if (!isValopankki) return;
@@ -131,9 +145,30 @@ export function SettingsUi({ invocationContext, updatePublishSettings, registerO
     if (!isValopankki) return;
     const url = settings.valopankki?.valopankkiUrl || valopankkiInstances[0]?.endpoint_url || CONFIG.valopankkiUrl;
     void listValopankkiCollections({ valopankkiUrl: url })
-      .then((cols) => setValopankkiCollections(cols))
+      .then((cols) => {
+        setValopankkiCollections(cols);
+        if (cols.length > 0 && !settings.valopankki?.collectionId) {
+          const defaultPrivate =
+            cols.find((c) => c.isDefault && (c.isPrivate || c.type === "personal" || c.type === "private")) ||
+            cols.find((c) => c.isPrivate || c.type === "personal" || c.type === "private") ||
+            cols[0];
+          const isPriv = Boolean(defaultPrivate.isPrivate || defaultPrivate.type === "personal" || defaultPrivate.type === "private");
+          setSettings((prev) =>
+            prev.valopankki?.collectionId
+              ? prev
+              : {
+                  ...prev,
+                  valopankki: {
+                    ...prev.valopankki,
+                    collectionId: defaultPrivate.id,
+                    isPrivate: isPriv,
+                  },
+                },
+          );
+        }
+      })
       .catch(() => setValopankkiCollections([]));
-  }, [isValopankki, settings.valopankki?.valopankkiUrl, valopankkiInstances]);
+  }, [isValopankki, settings.valopankki?.valopankkiUrl, settings.valopankki?.collectionId, valopankkiInstances]);
 
   useEffect(() => {
     if (!isValopankki) return;
@@ -149,7 +184,11 @@ export function SettingsUi({ invocationContext, updatePublishSettings, registerO
   }, [isValopankki, designId]);
 
   const refreshAccount = useCallback(async () => {
-    setAccount(await loadAccount());
+    const acc = await loadAccount();
+    setAccount(acc);
+    if (acc.email) {
+      setSettings((prev) => (prev.creatorEmail === acc.email ? prev : { ...prev, creatorEmail: acc.email }));
+    }
   }, []);
 
   useEffect(() => {
@@ -232,22 +271,52 @@ export function SettingsUi({ invocationContext, updatePublishSettings, registerO
   );
 
   useEffect(() => {
-    if (settings.targetId === "piprogram" && overwriteTarget) {
-      setSettings((prev) => ({
-        ...prev,
-        overwriteItemId: overwriteTarget.itemId,
-        ...(designId ? { designId } : overwriteTarget.designId ? { designId: overwriteTarget.designId } : {}),
-        name: prev.name || overwriteTarget.title,
-      }));
+    if (overwriteTarget) {
+      setSettings((prev) => {
+        if (overwriteTarget.itemId) {
+          return {
+            ...prev,
+            overwriteItemId: overwriteTarget.itemId,
+            ...(designId ? { designId } : overwriteTarget.designId ? { designId: overwriteTarget.designId } : {}),
+            name: prev.name || overwriteTarget.title,
+          };
+        }
+        const next: typeof prev = { ...prev };
+        if (designId && !next.designId) {
+          next.designId = designId;
+        }
+        if (overwriteTarget.targetDate) {
+          if (overwriteTarget.targetDate === "permanent") {
+            next.permanent = true;
+            next.usage = undefined;
+          } else if (/^\d{4}-\d{2}-\d{2}/.test(overwriteTarget.targetDate)) {
+            next.permanent = false;
+            next.usage = { ...prev.usage, from: overwriteTarget.targetDate.slice(0, 10) };
+          }
+        }
+        if (overwriteTarget.collectionId) {
+          const col = valopankkiCollections.find((c) => c.id === overwriteTarget.collectionId);
+          const colIsPrivate = Boolean(col?.isPrivate || col?.type === "personal" || col?.type === "private");
+          next.valopankki = {
+            ...prev.valopankki,
+            collectionId: overwriteTarget.collectionId,
+            ...(col ? { isPrivate: colIsPrivate } : {}),
+          };
+        }
+        if (overwriteTarget.screenId) {
+          next.signage = { ...prev.signage, screenId: overwriteTarget.screenId };
+        }
+        return next;
+      });
     } else if (designId && !settings.designId) {
       setSettings((prev) => ({ ...prev, designId }));
     }
-  }, [settings.targetId, overwriteTarget, designId, settings.designId]);
+  }, [overwriteTarget, designId, settings.designId, valopankkiCollections]);
 
   const { validityState, errors } = validatePublishSettings(settings, { signageUrl, discoveredTargets });
+  const needsSignIn = account.state === "signed-out";
   const effectiveValidity =
-    (isSignage && account.state === "signed-out" && screenList.status === "error") ||
-    (!isSignage && account.state === "no-access")
+    needsSignIn || account.state === "no-access"
       ? "invalid_authentication_required"
       : validityState;
   useEffect(() => {
@@ -295,14 +364,182 @@ export function SettingsUi({ invocationContext, updatePublishSettings, registerO
     setSettings((prev) => mergeSignageSettings(prev, patch));
   };
   const showErrors = touched || publishError != null;
-  const selectedScreen = isSignage ? findScreenById(screenList.screens, settings.signage?.screenId) : null;
+
+  const bottomBar = (
+    <Box paddingTop="1u">
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          flexWrap: "wrap",
+          gap: "6px",
+        }}
+      >
+        <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>
+          {showSettings ? (
+            <Button variant="tertiary" size="small" onClick={() => setShowSettings(false)}>
+              {intl.formatMessage({ defaultMessage: "Close", description: "Close settings" })}
+            </Button>
+          ) : (
+            <Button
+              variant="tertiary"
+              size="small"
+              ariaLabel={intl.formatMessage({ defaultMessage: "Settings", description: "Open settings" })}
+              icon={() => (
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="3" />
+                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09c-.658.003-1.25.396-1.51 1Z" />
+                </svg>
+              )}
+              onClick={() => setShowSettings(true)}
+            />
+          )}
+        </div>
+        <div style={{ marginLeft: "auto", flexShrink: 0 }}>
+          <ConnectionIndicator
+            connections={connections}
+            placement="bottom-left"
+            account={account}
+            signingIn={signingIn}
+            signInLabel={CONFIG.signInLabel}
+            onSignIn={() => void onSignIn()}
+            onSignOut={() => void onSignOut()}
+          />
+        </div>
+      </div>
+    </Box>
+  );
+
+  if (needsSignIn) {
+    return (
+      <Rows spacing="2u">
+        {authError && (
+          <Alert tone="critical" onDismiss={() => setAuthError(null)}>
+            {authError}
+          </Alert>
+        )}
+        <Box background="neutralSubtle" borderRadius="large" padding="2u">
+          <Rows spacing="1.5u">
+            <Title size="small">
+              {intl.formatMessage({ defaultMessage: "Sign in to publish", description: "Heading shown in publish settings before OIDC login" })}
+            </Title>
+            <Text size="small" tone="secondary">
+              {intl.formatMessage({
+                defaultMessage: "Publishing to parish systems requires signing in with your church account (Tunnus).",
+                description: "Explanation shown in publish settings before OIDC login",
+              })}
+            </Text>
+            <Button variant="primary" stretch loading={signingIn} disabled={signingIn} onClick={() => void onSignIn()}>
+              {CONFIG.signInLabel || intl.formatMessage({ defaultMessage: "Sign in with Tunnus", description: "Sign in button in publish settings" })}
+            </Button>
+          </Rows>
+        </Box>
+
+        <Button variant="secondary" stretch onClick={() => setShowSettings((prev) => !prev)}>
+          {showSettings
+            ? intl.formatMessage({ defaultMessage: "Close settings", description: "Close discovery settings before login" })
+            : intl.formatMessage({ defaultMessage: "Settings", description: "Open discovery settings before login" })}
+        </Button>
+
+        {showSettings && (
+          <Box background="neutralSubtle" borderRadius="large" padding="1.5u">
+            <SettingsForm
+              onClose={() => setShowSettings(false)}
+              onSaved={() => {
+                refreshDiscovery();
+              }}
+            />
+          </Box>
+        )}
+      </Rows>
+    );
+  }
+
+  const targetBadgeText = isSignage
+    ? (isView
+      ? intl.formatMessage({ defaultMessage: "Websites (Sissi)", description: "Badge naming the Sissi web-view target" })
+      : intl.formatMessage({ defaultMessage: "Info screens (Sissi)", description: "Badge naming the Sissi physical-screen target" }))
+    : isPrint
+      ? intl.formatMessage({ defaultMessage: "Print (SiPSi)", description: "Badge naming the SiPSi print target" })
+      : isValopankki
+        ? intl.formatMessage({ defaultMessage: "Media library", description: "Badge naming the Valopankki media library target" })
+        : intl.formatMessage({ defaultMessage: "Pi gateway", description: "Badge naming where the slides go" });
+
+  const isOverwriting = Boolean(overwriteTarget?.itemId);
+  const isTargetDate = Boolean(!overwriteTarget?.itemId && overwriteTarget?.targetDate);
+  const isTargetCollection = Boolean(!overwriteTarget?.itemId && overwriteTarget?.collectionId);
+
+  const overwriteTooltip = overwriteTarget?.itemId
+    ? intl.formatMessage(
+        {
+          defaultMessage: "Overwriting {title} (ID: {id}). Click to cancel overwrite.",
+          description: "Tooltip on the overwrite icon showing target object ID",
+        },
+        { title: overwriteTarget.title || overwriteTarget.itemId || "", id: overwriteTarget.itemId || "—" },
+      )
+    : "";
+
+  const targetDateTooltip = isTargetDate && overwriteTarget?.targetDate
+    ? intl.formatMessage(
+        {
+          defaultMessage: "Targeted usage date: {title}. Click to clear target.",
+          description: "Tooltip on the usage date target icon",
+        },
+        { title: overwriteTarget.title || overwriteTarget.targetDate },
+      )
+    : "";
+
+  const targetCollectionTooltip = isTargetCollection && overwriteTarget?.collectionId
+    ? intl.formatMessage(
+        {
+          defaultMessage: "Targeted collection: {title} (ID: {id}). Click to clear target.",
+          description: "Tooltip on the collection target icon",
+        },
+        { title: overwriteTarget.title || overwriteTarget.collectionId, id: overwriteTarget.collectionId },
+      )
+    : "";
+
+  const targetCrosshairIcon = () => (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="8" />
+      <circle cx="12" cy="12" r="2" />
+      <path d="M12 2v4M12 18v4M2 12h4M18 12h4" />
+    </svg>
+  );
+
+  const clearOverwrite = () => {
+    clearOverwriteTarget();
+    setOverwriteTargetState(null);
+    setSettings((prev) => {
+      const next = { ...prev };
+      delete next.overwriteItemId;
+      return next;
+    });
+  };
 
   return (
     <Rows spacing="2u">
-      <Text size="small" tone="tertiary">
-        {intl.formatMessage({ defaultMessage: "Build v{version}", description: "Small developer build version label" }, { version: BUILD_VERSION })}
-      </Text>
-
       {account.state === "no-access" && !isSignage && (
         <Alert tone="warn">
           {intl.formatMessage({ defaultMessage: "Your account has no access to this app. Ask the church admin to add you to a group.", description: "Shown when the signed-in person has no rights" })}
@@ -314,90 +551,129 @@ export function SettingsUi({ invocationContext, updatePublishSettings, registerO
         </Alert>
       )}
 
-      <FormField
-        label={intl.formatMessage({ defaultMessage: "Name", description: "Label of the presentation name field" })}
-        description={
-          isSignage
-            ? intl.formatMessage({
-                defaultMessage: "Title shown in Sissi (1–200 characters), for example “Sunday service 15.11.”",
-                description: "Help text under the name field when signage is selected",
-              })
-            : isPrint
-              ? intl.formatMessage({
-                  defaultMessage: "Leaflet title shown in SiPSi (1–200 characters), for example “Kesäjuhla”",
-                  description: "Help text under the name field when SiPSi print is selected",
-                })
+      {isValopankki && (
+        <div style={{ position: "relative" }}>
+          <div
+            style={{
+              position: "absolute",
+              top: 0,
+              right: 0,
+              zIndex: 1,
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+            }}
+          >
+            {isTargetCollection && (
+              <span title={targetCollectionTooltip} style={{ display: "inline-flex" }}>
+                <Button
+                  variant="tertiary"
+                  size="small"
+                  ariaLabel={targetCollectionTooltip}
+                  onClick={clearOverwrite}
+                  icon={targetCrosshairIcon}
+                />
+              </span>
+            )}
+            <Badge tone="info" text={targetBadgeText} />
+          </div>
+          <FormField
+            label={intl.formatMessage({ defaultMessage: "Collection", description: "Target Valopankki collection selector" })}
+            value={settings.valopankki?.collectionId ?? ""}
+            error={showErrors && errors.includes("collectionId")}
+            control={(props) => (
+              <Select
+                {...props}
+                stretch
+                disabled={isOverwriting}
+                onChange={(collectionId) => {
+                  const col = valopankkiCollections.find((c) => c.id === collectionId);
+                  const colIsPrivate = Boolean(col?.isPrivate || col?.type === "personal" || col?.type === "private");
+                  update({
+                    valopankki: {
+                      ...settings.valopankki,
+                      collectionId: collectionId || undefined,
+                      isPrivate: colIsPrivate,
+                    },
+                  });
+                }}
+                options={valopankkiCollections.map((c) => ({
+                  value: c.id,
+                  label:
+                    c.isPrivate || c.type === "personal" || c.type === "private"
+                      ? intl.formatMessage(
+                          { defaultMessage: "{name} (Private)", description: "Private Valopankki collection label suffix" },
+                          { name: c.name },
+                        )
+                      : c.name,
+                }))}
+              />
+            )}
+          />
+        </div>
+      )}
+
+      <div style={{ position: "relative" }}>
+        <div
+          style={{
+            position: "absolute",
+            top: 0,
+            right: 0,
+            zIndex: 1,
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "6px",
+          }}
+        >
+          {isOverwriting && (
+            <span title={overwriteTooltip} style={{ display: "inline-flex" }}>
+              <Button
+                variant="tertiary"
+                size="small"
+                ariaLabel={overwriteTooltip}
+                onClick={clearOverwrite}
+                icon={() => (
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                    <path d="M3 3v5h5" />
+                    <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+                    <path d="M16 16h5v5" />
+                  </svg>
+                )}
+              />
+            </span>
+          )}
+          {!isValopankki && <Badge tone="info" text={targetBadgeText} />}
+        </div>
+        <FormField
+          label={intl.formatMessage({ defaultMessage: "Name", description: "Label of the presentation name field" })}
+          description={
+            isSignage || isPrint || isValopankki
+              ? undefined
               : intl.formatMessage({
                   defaultMessage: "Shown in Pi Program, for example “Sunday service 15.11.”",
                   description: "Help text under the name field",
                 })
-        }
-        value={settings.name ?? ""}
-        error={showErrors && errors.includes("name")}
-        control={(props) => <TextInput {...props} onChange={(name) => update({ name })} />}
-      />
-
-      <Columns spacing="1u" alignY="center">
-        <Column>
-          <Title size="small">{intl.formatMessage({ defaultMessage: "Keskuskirkko", description: "Heading of the publish settings" })}</Title>
-        </Column>
-        <Column width="content">
-          <Badge
-            tone="info"
-            text={
-              isSignage
-                ? (isView
-                  ? intl.formatMessage({ defaultMessage: "Websites (Sissi)", description: "Badge naming the Sissi web-view target" })
-                  : intl.formatMessage({ defaultMessage: "Info screens (Sissi)", description: "Badge naming the Sissi physical-screen target" }))
-                : isPrint
-                  ? intl.formatMessage({ defaultMessage: "Print (SiPSi)", description: "Badge naming the SiPSi print target" })
-                  : intl.formatMessage({ defaultMessage: "Pi gateway", description: "Badge naming where the slides go" })
-            }
-          />
-        </Column>
-      </Columns>
-
-      {target ? (
-        <TargetSummary target={target} screen={selectedScreen} />
-      ) : (
-        <Text tone="secondary">
-          {intl.formatMessage({ defaultMessage: "Choose where the slides go.", description: "Shown before a publish target is chosen" })}
-        </Text>
-      )}
+          }
+          value={settings.name ?? ""}
+          error={showErrors && errors.includes("name")}
+          control={(props) => <TextInput {...props} onChange={(name) => update({ name })} />}
+        />
+      </div>
 
       {target && !target.enabled && (
         <Alert tone="warn">
           {intl.formatMessage({ defaultMessage: "This target is not available yet. Choose another one.", description: "Shown when a disabled target is chosen" })}
-        </Alert>
-      )}
-
-      {target?.id === "piprogram" && overwriteTarget && (
-        <Alert tone="warn">
-          <Rows spacing="0.5u">
-            <Text size="small">
-              <strong>
-                {intl.formatMessage(
-                  { defaultMessage: "Overwriting existing PiProgram item: {title}", description: "Alert when overwriting existing item" },
-                  { title: overwriteTarget.title },
-                )}
-              </strong>
-            </Text>
-            <Button
-              variant="secondary"
-              size="small"
-              onClick={() => {
-                clearOverwriteTarget();
-                setOverwriteTargetState(null);
-                setSettings((prev) => {
-                  const next = { ...prev };
-                  delete next.overwriteItemId;
-                  return next;
-                });
-              }}
-            >
-              {intl.formatMessage({ defaultMessage: "Publish as new item instead", description: "Button to clear overwrite" })}
-            </Button>
-          </Rows>
         </Alert>
       )}
 
@@ -434,94 +710,69 @@ export function SettingsUi({ invocationContext, updatePublishSettings, registerO
         />
       ) : isValopankki ? (
         <Rows spacing="1.5u">
-          {valopankkiInstances.length > 0 && (
-            <FormField
-              label={intl.formatMessage({ defaultMessage: "Valopankki library", description: "Target Valopankki library selector" })}
-              value={settings.valopankki?.valopankkiUrl || valopankkiInstances[0]?.endpoint_url || ""}
-              control={(props) => (
-                <Select
-                  {...props}
-                  stretch
-                  onChange={(valopankkiUrl) => update({ valopankki: { ...settings.valopankki, valopankkiUrl, collectionId: undefined } })}
-                  options={valopankkiInstances.map((inst) => ({
-                    value: inst.endpoint_url || inst.url,
-                    label: inst.venue ? `${inst.name} (${inst.venue})` : inst.name,
-                  }))}
+          {(() => {
+            const currentTags = settings.tags ?? [];
+            const addTags = (raw: string) => {
+              const incoming = raw
+                .split(",")
+                .map((t) => t.trim())
+                .filter(Boolean);
+              if (incoming.length === 0) return;
+              const next = [...currentTags];
+              for (const t of incoming) {
+                if (next.length >= 20) break;
+                if (!next.some((existing) => existing.toLowerCase() === t.toLowerCase())) {
+                  next.push(t.slice(0, 50));
+                }
+              }
+              update({ tags: next });
+              setTagDraft("");
+            };
+            const removeTag = (tagToRemove: string) => {
+              const next = currentTags.filter((t) => t !== tagToRemove);
+              update({ tags: next.length > 0 ? next : undefined });
+            };
+            return (
+              <Rows spacing="1u">
+                <FormField
+                  label={intl.formatMessage({ defaultMessage: "Tags", description: "Optional tags for Valopankki asset" })}
+                  labelMarker="optional"
+                  value={tagDraft}
+                  control={(props) => (
+                    <Columns spacing="0.5u" alignY="center">
+                      <Column>
+                        <TextInput
+                          {...props}
+                          placeholder={intl.formatMessage({ defaultMessage: "Add tag…", description: "Placeholder for tag input" })}
+                          onChange={(val) => {
+                            if (val.includes(",")) {
+                              addTags(val);
+                            } else {
+                              setTagDraft(val);
+                            }
+                          }}
+                        />
+                      </Column>
+                      <Column width="content">
+                        <Button variant="secondary" size="small" disabled={!tagDraft.trim()} onClick={() => addTags(tagDraft)}>
+                          {intl.formatMessage({ defaultMessage: "Add", description: "Add tag button" })}
+                        </Button>
+                      </Column>
+                    </Columns>
+                  )}
                 />
-              )}
-            />
-          )}
-          <FormField
-            label={intl.formatMessage({ defaultMessage: "Collection", description: "Target Valopankki collection selector" })}
-            labelMarker="optional"
-            value={settings.valopankki?.collectionId ?? ""}
-            control={(props) => (
-              <Select
-                {...props}
-                stretch
-                onChange={(collectionId) => {
-                  const col = valopankkiCollections.find((c) => c.id === collectionId);
-                  const colIsPrivate = Boolean(col?.isPrivate || col?.type === "personal" || col?.type === "private");
-                  update({
-                    valopankki: {
-                      ...settings.valopankki,
-                      collectionId: collectionId || undefined,
-                      ...(colIsPrivate ? { isPrivate: true } : {}),
-                    },
-                  });
-                }}
-                options={[
-                  { value: "", label: intl.formatMessage({ defaultMessage: "Default / Unassigned", description: "No specific collection" }) },
-                  ...valopankkiCollections.map((c) => ({
-                    value: c.id,
-                    label: c.isPrivate || c.type === "personal" ? `${c.name} (Yksityinen)` : c.name,
-                  })),
-                ]}
-              />
-            )}
-          />
-          <FormField
-            label={intl.formatMessage({ defaultMessage: "Who made the design?", description: "Designer name for Valopankki export" })}
-            value={settings.valopankki?.designerName ?? ""}
-            error={showErrors && errors.includes("designerName")}
-            control={(props) => (
-              <TextInput
-                {...props}
-                placeholder={intl.formatMessage({ defaultMessage: "Name of designer or team", description: "Designer name placeholder" })}
-                onChange={(designerName) => update({ valopankki: { ...settings.valopankki, designerName } })}
-              />
-            )}
-          />
-          <Checkbox
-            label={intl.formatMessage({
-              defaultMessage: "Uses photos (specify photographer)",
-              description: "Toggle if exported design uses photos",
-            })}
-            checked={Boolean(settings.valopankki?.usesPhotos)}
-            onChange={(_, checked) => update({ valopankki: { ...settings.valopankki, usesPhotos: checked } })}
-          />
-          {settings.valopankki?.usesPhotos && (
-            <FormField
-              label={intl.formatMessage({ defaultMessage: "Who took the photos?", description: "Photographer name for Valopankki export" })}
-              value={settings.valopankki?.photographerName ?? ""}
-              error={showErrors && errors.includes("photographerName")}
-              control={(props) => (
-                <TextInput
-                  {...props}
-                  placeholder={intl.formatMessage({ defaultMessage: "Photographer name(s)", description: "Photographer placeholder" })}
-                  onChange={(photographerName) => update({ valopankki: { ...settings.valopankki, photographerName } })}
-                />
-              )}
-            />
-          )}
-          <Checkbox
-            label={intl.formatMessage({
-              defaultMessage: "Private (Yksityinen) — visible only in your private collection",
-              description: "Private collection toggle when exporting to Valopankki",
-            })}
-            checked={Boolean(settings.valopankki?.isPrivate)}
-            onChange={(_, checked) => update({ valopankki: { ...settings.valopankki, isPrivate: checked } })}
-          />
+                {currentTags.length > 0 && (
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                    {currentTags.map((tag) => (
+                      <Button key={tag} variant="secondary" size="small" onClick={() => removeTag(tag)}>
+                        {intl.formatMessage({ defaultMessage: "{tag} ×", description: "Remove tag chip label" }, { tag })}
+                      </Button>
+                    ))}
+                  </div>
+                )}
+              </Rows>
+            );
+          })()}
           {trackedValopankkiAssets.length > 0 && (
             <Alert tone="info">
               {intl.formatMessage(
@@ -539,10 +790,6 @@ export function SettingsUi({ invocationContext, updatePublishSettings, registerO
           <FormField
             label={intl.formatMessage({ defaultMessage: "Description", description: "Label of the optional SiPSi leaflet description" })}
             labelMarker="optional"
-            description={intl.formatMessage({
-              defaultMessage: "Short description shown under the leaflet in SiPSi (up to 2000 characters).",
-              description: "Help text under the SiPSi description field",
-            })}
             value={settings.print?.description ?? ""}
             control={(props) => (
               <TextInput
@@ -551,6 +798,106 @@ export function SettingsUi({ invocationContext, updatePublishSettings, registerO
               />
             )}
           />
+          {(() => {
+            const currentTags = settings.print?.tags ?? [];
+            const addTags = (raw: string) => {
+              const incoming = raw
+                .split(",")
+                .map((t) => t.trim())
+                .filter(Boolean);
+              if (incoming.length === 0) return;
+              const next = [...currentTags];
+              for (const t of incoming) {
+                if (next.length >= 20) break;
+                if (!next.some((existing) => existing.toLowerCase() === t.toLowerCase())) {
+                  next.push(t.slice(0, 50));
+                }
+              }
+              update({ print: { ...settings.print, tags: next } });
+              setTagDraft("");
+            };
+            const removeTag = (tagToRemove: string) => {
+              const next = currentTags.filter((t) => t !== tagToRemove);
+              update({ print: { ...settings.print, tags: next.length > 0 ? next : undefined } });
+            };
+            const availableSuggestions = sipsiSuggestedTags.filter(
+              (s) => !currentTags.some((t) => t.toLowerCase() === s.toLowerCase()),
+            );
+            const draftLower = tagDraft.trim().toLowerCase();
+            const matchingSuggestions = draftLower
+              ? availableSuggestions.filter((s) => s.toLowerCase().includes(draftLower))
+              : availableSuggestions;
+            const visibleSuggestions = draftLower || showAllTags ? matchingSuggestions : matchingSuggestions.slice(0, 3);
+            const hiddenCount = !draftLower && !showAllTags ? Math.max(0, matchingSuggestions.length - 3) : 0;
+
+            return (
+              <Rows spacing="1u">
+                <FormField
+                  label={intl.formatMessage({ defaultMessage: "Tags", description: "Optional tags for SiPSi leaflet" })}
+                  labelMarker="optional"
+                  value={tagDraft}
+                  error={showErrors && errors.includes("tags")}
+                  control={(props) => (
+                    <Columns spacing="0.5u" alignY="center">
+                      <Column>
+                        <TextInput
+                          {...props}
+                          placeholder={intl.formatMessage({ defaultMessage: "Add tag…", description: "Placeholder for SiPSi tag input" })}
+                          onChange={(val) => {
+                            if (val.includes(",")) {
+                              addTags(val);
+                            } else {
+                              setTagDraft(val);
+                            }
+                          }}
+                        />
+                      </Column>
+                      <Column width="content">
+                        <Button
+                          variant="secondary"
+                          size="small"
+                          disabled={!tagDraft.trim()}
+                          onClick={() => addTags(tagDraft)}
+                        >
+                          {intl.formatMessage({ defaultMessage: "Add", description: "Add tag button" })}
+                        </Button>
+                      </Column>
+                    </Columns>
+                  )}
+                />
+                {currentTags.length > 0 && (
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                    {currentTags.map((tag) => (
+                      <Button key={tag} variant="secondary" size="small" onClick={() => removeTag(tag)}>
+                        {intl.formatMessage({ defaultMessage: "{tag} ×", description: "Remove tag chip label" }, { tag })}
+                      </Button>
+                    ))}
+                  </div>
+                )}
+                {matchingSuggestions.length > 0 && (
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", alignItems: "center" }}>
+                    <Text size="xsmall" tone="secondary">
+                      {draftLower
+                        ? intl.formatMessage({ defaultMessage: "Matches:", description: "Label before autofill matching SiPSi tags" })
+                        : intl.formatMessage({ defaultMessage: "Existing:", description: "Label before existing SiPSi tag suggestions" })}
+                    </Text>
+                    {visibleSuggestions.map((tag) => (
+                      <Button key={tag} variant="tertiary" size="small" onClick={() => addTags(tag)}>
+                        {intl.formatMessage({ defaultMessage: "+ {tag}", description: "Add suggested tag chip label" }, { tag })}
+                      </Button>
+                    ))}
+                    {!draftLower && matchingSuggestions.length > 3 && (
+                      <Button variant="tertiary" size="small" onClick={() => setShowAllTags((v) => !v)}>
+                        {showAllTags
+                          ? intl.formatMessage({ defaultMessage: "Show less", description: "Collapse extra SiPSi tags" })
+                          : intl.formatMessage({ defaultMessage: "Show more ({count})", description: "Expand extra SiPSi tags" }, { count: hiddenCount })}
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </Rows>
+            );
+          })()}
           <Checkbox
             label={intl.formatMessage({
               defaultMessage: "Folded leaflet (double-sided, flip on short edge)",
@@ -600,53 +947,150 @@ export function SettingsUi({ invocationContext, updatePublishSettings, registerO
           </Columns>
         </Rows>
       ) : (
-        <Columns spacing="1u">
-          <Column>
-            <FormField
-              label={intl.formatMessage({ defaultMessage: "Used on", description: "Label of the first (or only) date the slides are used" })}
-              labelMarker="optional"
-              value={fromIso(settings.usage?.from)}
-              error={showErrors && errors.includes("date")}
-              control={(props) => <DateInput {...props} onChange={(d?: DateObj) => update({ usage: { ...settings.usage, from: toIso(d) } })} />}
-            />
-          </Column>
-          <Column>
-            <FormField
-              label={intl.formatMessage({ defaultMessage: "Until", description: "Label of the optional last date of a date range" })}
-              labelMarker="optional"
-              value={fromIso(settings.usage?.to)}
-              error={showErrors && errors.includes("date") && Boolean(settings.usage?.to)}
-              control={(props) => (
-                <DateInput {...props} min={fromIso(settings.usage?.from)} onChange={(d?: DateObj) => update({ usage: { ...settings.usage, to: toIso(d) || undefined } })} />
-              )}
-            />
-          </Column>
-        </Columns>
+        <Rows spacing="1.5u">
+          {(target?.id === "piprogram" || target?.id === "pigraphics-stream") && (() => {
+            const currentTags = settings.tags ?? [];
+            const addTags = (raw: string) => {
+              const incoming = raw
+                .split(",")
+                .map((t) => t.trim())
+                .filter(Boolean);
+              if (incoming.length === 0) return;
+              const next = [...currentTags];
+              for (const t of incoming) {
+                if (next.length >= 20) break;
+                if (!next.some((existing) => existing.toLowerCase() === t.toLowerCase())) {
+                  next.push(t.slice(0, 50));
+                }
+              }
+              update({ tags: next });
+              setTagDraft("");
+            };
+            const removeTag = (tagToRemove: string) => {
+              const next = currentTags.filter((t) => t !== tagToRemove);
+              update({ tags: next.length > 0 ? next : undefined });
+            };
+            return (
+              <Rows spacing="1u">
+                <FormField
+                  label={intl.formatMessage({ defaultMessage: "Tags", description: "Optional tags for PiProgram / PiGraphics export" })}
+                  labelMarker="optional"
+                  value={tagDraft}
+                  control={(props) => (
+                    <Columns spacing="0.5u" alignY="center">
+                      <Column>
+                        <TextInput
+                          {...props}
+                          placeholder={intl.formatMessage({ defaultMessage: "Add tag…", description: "Placeholder for tag input" })}
+                          onChange={(val) => {
+                            if (val.includes(",")) {
+                              addTags(val);
+                            } else {
+                              setTagDraft(val);
+                            }
+                          }}
+                        />
+                      </Column>
+                      <Column width="content">
+                        <Button variant="secondary" size="small" disabled={!tagDraft.trim()} onClick={() => addTags(tagDraft)}>
+                          {intl.formatMessage({ defaultMessage: "Add", description: "Add tag button" })}
+                        </Button>
+                      </Column>
+                    </Columns>
+                  )}
+                />
+                {currentTags.length > 0 && (
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                    {currentTags.map((tag) => (
+                      <Button key={tag} variant="secondary" size="small" onClick={() => removeTag(tag)}>
+                        {intl.formatMessage({ defaultMessage: "{tag} ×", description: "Remove tag chip label" }, { tag })}
+                      </Button>
+                    ))}
+                  </div>
+                )}
+              </Rows>
+            );
+          })()}
+          {isGraphics && <GraphicsFields value={settings.graphics?.movement ?? "none"} onChange={(movement) => update({ graphics: { movement } })} />}
+          <div style={{ position: "relative" }}>
+            {isTargetDate && overwriteTarget?.targetDate !== "permanent" && (
+              <div style={{ position: "absolute", top: 0, right: 0, zIndex: 1 }}>
+                <span title={targetDateTooltip} style={{ display: "inline-flex" }}>
+                  <Button
+                    variant="tertiary"
+                    size="small"
+                    ariaLabel={targetDateTooltip}
+                    onClick={clearOverwrite}
+                    icon={targetCrosshairIcon}
+                  />
+                </span>
+              </div>
+            )}
+            <Columns spacing="1u">
+              <Column>
+                <FormField
+                  label={intl.formatMessage({ defaultMessage: "Used on", description: "Label of the first (or only) date the slides are used" })}
+                  labelMarker="optional"
+                  value={fromIso(settings.usage?.from)}
+                  error={showErrors && errors.includes("date")}
+                  control={(props) => <DateInput {...props} onChange={(d?: DateObj) => update({ usage: { ...settings.usage, from: toIso(d) } })} />}
+                />
+              </Column>
+              <Column>
+                <FormField
+                  label={intl.formatMessage({ defaultMessage: "Until", description: "Label of the optional last date of a date range" })}
+                  labelMarker="optional"
+                  value={fromIso(settings.usage?.to)}
+                  error={showErrors && errors.includes("date") && Boolean(settings.usage?.to)}
+                  control={(props) => (
+                    <DateInput {...props} min={fromIso(settings.usage?.from)} onChange={(d?: DateObj) => update({ usage: { ...settings.usage, to: toIso(d) || undefined } })} />
+                  )}
+                />
+              </Column>
+            </Columns>
+          </div>
+        </Rows>
       )}
-
-      {isGraphics && <GraphicsFields value={settings.graphics?.movement ?? "none"} onChange={(movement) => update({ graphics: { movement } })} />}
 
       {target?.id === "piprogram" && <GoLiveFields value={settings.goLive} onChange={(goLive) => update({ goLive })} />}
 
-      {!isSignage && !isPrint && !settings.usage?.from && !settings.usage?.to && (
-        <Checkbox
-          label={intl.formatMessage({ defaultMessage: "No date: this is a permanent asset that stays in church storage until it is deleted", description: "Confirmation shown when no use date is given" })}
-          checked={settings.permanent === true}
-          onChange={(_, checked) => update({ permanent: checked })}
-        />
+      {!isSignage && !isPrint && !isValopankki && !settings.usage?.from && !settings.usage?.to && (
+        <Columns spacing="0.5u" alignY="center">
+          <Column>
+            <Checkbox
+              label={intl.formatMessage({ defaultMessage: "No date: this is a permanent asset that stays in church storage until it is deleted", description: "Confirmation shown when no use date is given" })}
+              checked={settings.permanent === true}
+              onChange={(_, checked) => update({ permanent: checked })}
+            />
+          </Column>
+          {isTargetDate && overwriteTarget?.targetDate === "permanent" && (
+            <Column width="content">
+              <span title={targetDateTooltip} style={{ display: "inline-flex" }}>
+                <Button
+                  variant="tertiary"
+                  size="small"
+                  ariaLabel={targetDateTooltip}
+                  onClick={clearOverwrite}
+                  icon={targetCrosshairIcon}
+                />
+              </span>
+            </Column>
+          )}
+        </Columns>
       )}
 
-      <Box paddingTop="1u">
-        <ConnectionIndicator
-          connections={connections}
-          placement="bottom-left"
-          account={account}
-          signingIn={signingIn}
-          signInLabel={CONFIG.signInLabel}
-          onSignIn={() => void onSignIn()}
-          onSignOut={() => void onSignOut()}
-        />
-      </Box>
+      {showSettings && (
+        <Box background="neutralSubtle" borderRadius="large" padding="1.5u">
+          <SettingsForm
+            onClose={() => setShowSettings(false)}
+            onSaved={() => {
+              refreshDiscovery();
+            }}
+          />
+        </Box>
+      )}
+
+      {bottomBar}
     </Rows>
   );
 }

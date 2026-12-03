@@ -26,6 +26,8 @@ export function pushContent(args: {
   orientation?: "landscape" | "portrait" | null;
   designId?: string | null;
   itemId?: string | null;
+  tags?: string[] | null;
+  creator?: string | null;
   gatewayUrl?: string | null;
 }): Promise<Task>;
 
@@ -35,9 +37,10 @@ export type OverwriteTarget = {
   designId?: string;
   gatewayUrl?: string;
   useAt?: string | string[] | null;
-  targetKind?: "piprogram" | "signage" | "signage-view";
+  targetKind?: "piprogram" | "signage" | "signage-view" | "valopankki";
   screenId?: string;
   targetDate?: string;
+  collectionId?: string;
 };
 
 export function getOverwriteTarget(): OverwriteTarget | null;
@@ -48,8 +51,11 @@ export type PiProgramItem = {
   id: string;
   title: string;
   kind: string;
+  enabled?: boolean;
+  creator?: string | null;
   useAt?: string[];
   createdAt?: string;
+  tags?: string[];
   steps?: Array<{ step: number; title?: string; imageUrl?: string; thumbnailUrl?: string }>;
   canva?: {
     designId?: string;
@@ -116,6 +122,8 @@ export function pushCanvaGraphic(args: {
   keyer?: string;
   slot?: number;
   useAt?: string | string[] | null;
+  tags?: string[] | null;
+  creator?: string | null;
   gatewayUrl?: string | null;
   baseUrl?: string | null;
 }): Promise<unknown>;

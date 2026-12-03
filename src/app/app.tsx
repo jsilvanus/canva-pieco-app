@@ -38,10 +38,10 @@ export function App({
   const intl = useIntl();
   const [collection, setCollection] = useState<AppCollectionMode>(initialCollection);
   const [connections, setConnections] = useState<ConnectionItem[]>([
-    { key: "pi", symbol: "🖥", label: "Pi Library", count: 0, connected: false },
-    { key: "events", symbol: "📅", label: "Events (Katrina)", count: 0, connected: false },
-    { key: "anno", symbol: "⛪", label: "Church Year (Anno)", count: 0, connected: false },
-    { key: "valopankki", symbol: "🖼", label: "Valopankki", count: 0, connected: false },
+    { key: "pi", symbol: "🖥", label: intl.formatMessage({ defaultMessage: "Pi Library", description: "Connection label for Pi Library" }), count: 0, connected: false },
+    { key: "events", symbol: "📅", label: intl.formatMessage({ defaultMessage: "Events (Katrina)", description: "Connection label for Katrina events" }), count: 0, connected: false },
+    { key: "anno", symbol: "⛪", label: intl.formatMessage({ defaultMessage: "Church Year (Anno)", description: "Connection label for Anno church year" }), count: 0, connected: false },
+    { key: "valopankki", symbol: "🖼", label: intl.formatMessage({ defaultMessage: "Valopankki", description: "Connection label for Valopankki media bank" }), count: 0, connected: false },
   ]);
   const [notice, setNotice] = useState<{ message: string; tone: NoticeTone } | null>(null);
   const [progress, setProgress] = useState<{ percent: number; label: string } | null>(null);
@@ -205,19 +205,19 @@ export function App({
               options={[
                 {
                   value: "kirkkovuosi",
-                  label: intl.formatMessage({ defaultMessage: "Sana", description: "Church year lectionary collection" }),
+                  label: intl.formatMessage({ defaultMessage: "Word", description: "Church year lectionary collection" }),
                 },
                 {
                   value: "events",
-                  label: intl.formatMessage({ defaultMessage: "Tapahtuma", description: "Events and calendar collection" }),
+                  label: intl.formatMessage({ defaultMessage: "Events", description: "Events and calendar collection" }),
                 },
                 {
                   value: "valopankki",
-                  label: intl.formatMessage({ defaultMessage: "Kirjasto", description: "Valopankki media and branding collection" }),
+                  label: intl.formatMessage({ defaultMessage: "Library", description: "Valopankki media and branding collection" }),
                 },
                 {
                   value: "piprogram",
-                  label: intl.formatMessage({ defaultMessage: "Aktiivinen", description: "Active systems and deployments collection" }),
+                  label: intl.formatMessage({ defaultMessage: "Active", description: "Active systems and deployments collection" }),
                 },
               ]}
             />

@@ -106,11 +106,12 @@ export function targetById(id, options) {
     if (dt) {
       const isSignage = dt.category === "signage";
       const isPrint = dt.category === "print";
+      const isValopankki = dt.category === "valopankki";
       return {
         id: dt.targetId || dt.id,
         displayName: dt.name,
         category: dt.category || "signage",
-        kind: isSignage ? "signage" : isPrint ? "print" : undefined,
+        kind: isSignage ? "signage" : isPrint ? "print" : isValopankki ? "valopankki" : undefined,
         orientation: dt.aspectRatio === "9:16" ? "portrait" : "landscape",
         width: dt.resolution?.width || 1920,
         height: dt.resolution?.height || 1080,
@@ -152,8 +153,7 @@ export function validatePublishSettings(settings, options) {
 
   if (target?.kind === "valopankki") {
     const v = settings?.valopankki ?? {};
-    if (!String(v.designerName ?? "").trim()) errors.push("designerName");
-    if (v.usesPhotos && !String(v.photographerName ?? "").trim()) errors.push("photographerName");
+    if (v.collectionId !== undefined && !String(v.collectionId).trim()) errors.push("collectionId");
     return {
       validityState: errors.length === 0 ? "valid" : "invalid_missing_required_fields",
       errors,
@@ -165,6 +165,9 @@ export function validatePublishSettings(settings, options) {
     if (p.enableOn && !DATE.test(p.enableOn)) errors.push("schedule");
     else if (p.disableOn && !DATE.test(p.disableOn)) errors.push("schedule");
     else if (p.enableOn && p.disableOn && p.enableOn > p.disableOn) errors.push("schedule");
+    if (Array.isArray(p.tags) && (p.tags.length > 20 || p.tags.some((t) => String(t).trim().length > 50))) {
+      errors.push("tags");
+    }
     return {
       validityState: errors.length === 0 ? "valid" : "invalid_missing_required_fields",
       errors,
@@ -220,6 +223,8 @@ export function buildPushPayload(settings, pages) {
     ...(from ? { useAt: from === to ? from : `${from}/${to}` } : {}),
     ...(settings.designId ? { designId: settings.designId } : {}),
     ...(settings.overwriteItemId ? { itemId: settings.overwriteItemId } : {}),
+    ...(Array.isArray(settings.tags) && settings.tags.length > 0 ? { tags: settings.tags } : {}),
+    ...(settings.creatorEmail ? { creator: settings.creatorEmail } : {}),
     pages,
   };
 }
@@ -285,6 +290,8 @@ export function buildSignagePushPayload(settings, files) {
     mode: "append",
     enabled: s.enableNow === true,
     title: String(settings.name ?? "").trim(),
+    ...(settings.overwriteItemId ? { overwriteEntryId: settings.overwriteItemId } : {}),
+    ...(settings.designId ? { canvaDesignId: settings.designId } : {}),
     pages: files.map((f, i) => {
       const pageNumber = f.pageNumber ?? i + 1;
       const kind = signageKindFor(f);

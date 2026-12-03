@@ -17,9 +17,11 @@ export type SipsiLeaflet = {
   enableOn: string | null;
   disableOn: string | null;
   isActive: boolean;
+  tags?: string[];
   designId?: string | null;
   thumbnailUrl?: string | null;
   pdfUrl?: string | null;
+  creator?: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -29,8 +31,16 @@ export function listSipsiLeaflets(opts?: {
   baseUrl?: string | null;
   includeInactive?: boolean;
   q?: string;
+  tag?: string;
   fetch?: typeof fetch;
 }): Promise<SipsiLeaflet[]>;
+
+export function listSipsiTags(opts?: {
+  baseUrl?: string | null;
+  includeInactive?: boolean;
+  q?: string;
+  fetch?: typeof fetch;
+}): Promise<string[]>;
 
 export function publishLeafletToSipsi(args: {
   baseUrl: string;
@@ -39,8 +49,16 @@ export function publishLeafletToSipsi(args: {
   sides?: SipsiSides;
   enableOn?: string | null;
   disableOn?: string | null;
+  tags?: string[];
   designId?: string | null;
   pdfUrl: string;
   leafletId?: string | null;
   fetch?: typeof fetch;
 }): Promise<{ leaflet: SipsiLeaflet; leafletId: string }>;
+
+export function setSipsiLeafletActive(args: {
+  baseUrl?: string | null;
+  leafletId: string;
+  isActive: boolean;
+  fetch?: typeof fetch;
+}): Promise<{ id: string; isActive: boolean }>;

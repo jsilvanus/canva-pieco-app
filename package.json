@@ -1,6 +1,6 @@
 {
-  "name": "canva-pieco-app",
-  "version": "1.0.0",
+  "name": "simple-canva-utility",
+  "version": "0.39.0",
   "packageManager": "pnpm@11.23.0",
   "engines": {
     "node": ">=22"
@@ -44,8 +44,8 @@
     "vite": "^6.2.0"
   },
   "pi": {
-    "service": "canva-pieco-app",
-    "displayName": "canva-pieco-app",
+    "service": "simple-canva-utility",
+    "displayName": "Sicut",
     "layer": "Seam",
     "kind": "library"
   }

@@ -30,11 +30,12 @@ export type SignagePlaylistEntry = {
   canvaDesignId?: string | null;
   pushId?: string | null;
   addedAt?: string;
+  creator?: string | null;
   startDatetime?: string | null;
   endDatetime?: string | null;
   useAt?: string | null;
 };
-export type SignagePushRequest = { screenId: string; mode?: "append" | "replace"; enabled?: boolean; title: string; pages: SignagePage[]; overwriteEntryId?: string | null };
+export type SignagePushRequest = { screenId: string; mode?: "append" | "replace"; enabled?: boolean; title: string; pages: SignagePage[]; overwriteEntryId?: string | null; canvaDesignId?: string | null };
 export type SignagePushAccepted = { pushId: string; taskId: string; state: "queued"; screenId: string; isSimulated?: boolean };
 export type SignagePushStatus = {
   pushId: string;
@@ -82,6 +83,7 @@ export function listScreens(options?: SignageRequestOptions & { kind?: "screen" 
 export function listViews(options?: SignageRequestOptions): Promise<SignageScreen[]>;
 export function getScreenPlaylist(screenId: string, options?: SignageRequestOptions): Promise<{ screen: SignageScreen; entries: SignagePlaylistEntry[] }>;
 export function reorderScreenPlaylist(screenId: string, entryIds: string[], options?: SignageRequestOptions): Promise<unknown>;
+export function setScreenEntryEnabled(screenId: string, entryId: string, enabled: boolean, options?: SignageRequestOptions): Promise<unknown>;
 export function pushSignage(request: SignagePushRequest, options?: SignageRequestOptions): Promise<SignagePushAccepted>;
 export function getSignagePush(pushId: string, options?: SignageRequestOptions): Promise<SignagePushStatus>;
 export function describeSignagePush(status: SignagePushStatus): string;

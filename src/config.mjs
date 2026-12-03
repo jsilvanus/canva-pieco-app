@@ -41,7 +41,7 @@ export function normalizeGatewayUrl(value) {
  * stored; an empty string removes it; anything else must pass normalizeGatewayUrl (https only, a
  * path prefix such as https://host/signage is kept). `signagePushKey` follows the same rule.
  */
-export function saveRuntimeSettings({ gatewayUrl, gatewayApiKey, signageUrl, signagePushKey, annoUrl, localAnnoUrl, valopankkiUrl, piDiscoveryUrl, katrinaUrl }) {
+export function saveRuntimeSettings({ gatewayUrl, gatewayApiKey, signageUrl, signagePushKey, annoUrl, localAnnoUrl, valopankkiUrl, piDiscoveryUrl, katrinaUrl, tunnusUrl }) {
   const url = normalizeGatewayUrl(gatewayUrl);
   if (!url) throw new Error("The gateway address must be an https address, for example https://gateway.example.org");
   const previous = readStored();
@@ -71,6 +71,10 @@ export function saveRuntimeSettings({ gatewayUrl, gatewayApiKey, signageUrl, sig
   const katrina = katrinaUrl === undefined ? previous.katrinaUrl : String(katrinaUrl ?? "").trim() ? normalizeGatewayUrl(katrinaUrl) : "";
   if (katrina === null) throw new Error("The Katrina address must be an https address");
   if (katrina) next.katrinaUrl = katrina;
+
+  const tunnus = tunnusUrl === undefined ? previous.tunnusUrl : String(tunnusUrl ?? "").trim() ? normalizeGatewayUrl(tunnusUrl) : "";
+  if (tunnus === null) throw new Error("The Tunnus (OIDC) address must be an https address");
+  if (tunnus) next.tunnusUrl = tunnus;
 
   try {
     globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify(next));

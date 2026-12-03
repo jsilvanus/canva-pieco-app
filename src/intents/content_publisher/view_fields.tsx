@@ -116,7 +116,7 @@ export function ViewFields({ value, views, errors, showErrors, onRetry, onChange
         </Column>
       </Columns>
       <Checkbox
-        label={intl.formatMessage({ defaultMessage: "Go live now", description: "Enable the newly published entries on the selected web view immediately" })}
+        label={intl.formatMessage({ defaultMessage: "Enabled", description: "Enable the newly published entries on the selected web view immediately" })}
         description={canOperate
           ? intl.formatMessage({ defaultMessage: "Off: add the entries disabled. On: make them visible on the website immediately.", description: "Explains web view activation" })
           : intl.formatMessage({ defaultMessage: "You can publish to this view, but need the operate right to make entries live.", description: "Explains why web view activation is unavailable" })}

@@ -1,6 +1,6 @@
-# canva-pieco-app
+# Sicut (`simple-canva-utility`)
 
-**canva-pieco-app** is the official Canva App (SDK plugin) for church slide presentations in the Pi stack. It runs directly inside Canva as an interactive panel, connecting to the church's **Pi Gateway** to stage media in **Pi Program**, configure **Pi Matrix** display routes, and control live slide playback during services.
+**Sicut (`simple-canva-utility`)** is the official Canva App (SDK plugin) for church slide presentations in the Pi stack. It runs directly inside Canva as an interactive panel, connecting to the church's **Pi Gateway** to stage media in **Pi Program**, configure **Pi Matrix** display routes, and control live slide playback during services.
 
 No separate receiver daemon is needed on the church Pi; Pi Gateway fronts the internal services and Pi Program manages slide media storage.
 
@@ -50,7 +50,7 @@ The panel is built the way Canva expects apps to be built:
 * **React** with Canva's **App UI Kit** (`@canva/app-ui-kit`): `AppUiProvider`, `Rows`, `Columns`, `Button`, `FormField`, `Select`, `Tabs`, `Switch`, `ImageCard`, `ProgressBar`, `Alert`. Canva's theme and styles, no custom CSS.
 * **Localization** with `@canva/app-i18n-kit` (`AppI18nProvider`) and `react-intl`. Every user-facing string is a message with a `description`; `babel-plugin-formatjs` gives each one the content-hash id Canva's translation tooling uses.
 * **Linting** with `@canva/app-eslint-plugin` (`apps` config) and TypeScript (`pnpm run lint`, `pnpm run typecheck`; both run in `pnpm run check`).
-* **Intents**: `src/canva-entry.mjs` registers Design Editor (this panel) and Content Publisher (`src/intents/content_publisher/`, laid out like Canva's content publisher example: `index.tsx`, `settings_ui.tsx`, `preview_ui.tsx`). The publish targets are **Keskuskirkko (piProgram)** (one unified projector/stream output with PiProgram-managed sizing), **Keskuskirkko (ATEM)** (PiGraphics with an ATEM DVE animation), **Infonäytöt (Sissi)** (physical signage screens), **Verkkosivut (Sissi)** (Sissi web views with optional heading, description and link), and **Saarnavideo [later]**. PiProgram and ATEM targets support a use date/range. Sissi targets load the caller's writable screens or views and keep publishing separate from the optional live/operate action. The upload is one classic-script file (`pnpm run build:js` → `dist-js/canva-pieco-app.js`).
+* **Intents**: `src/canva-entry.mjs` registers Design Editor (this panel) and Content Publisher (`src/intents/content_publisher/`, laid out like Canva's content publisher example: `index.tsx`, `settings_ui.tsx`, `preview_ui.tsx`). The publish targets are **Keskuskirkko (piProgram)** (one unified projector/stream output with PiProgram-managed sizing), **Keskuskirkko (ATEM)** (PiGraphics with an ATEM DVE animation), **Infonäytöt (Sissi)** (physical signage screens), **Verkkosivut (Sissi)** (Sissi web views with optional heading, description and link), and **Saarnavideo [later]**. PiProgram and ATEM targets support a use date/range. Sissi targets load the caller's writable screens or views and keep publishing separate from the optional live/operate action. The upload is one classic-script file (`pnpm run build:js` → `dist-js/simple-canva-utility.js`).
 
 UI code is in `src/app/` (TSX); the gateway, SDK and config services stay in plain JS with type declarations next to them.
 
@@ -97,7 +97,7 @@ pnpm run dev
 ```
 Runs at `http://localhost:3100`.
 
-* When opened in a standard browser (outside Canva), `canva-pieco-app` detects this and automatically enables **Dev Mock Mode** with simulated slide exports. `src/dev.tsx` renders the panel with Canva's test providers (`TestAppUiProvider`, `TestAppI18nProvider`), which are for local testing only.
+* When opened in a standard browser (outside Canva), `simple-canva-utility` detects this and automatically enables **Dev Mock Mode** with simulated slide exports. `src/dev.tsx` renders the panel with Canva's test providers (`TestAppUiProvider`, `TestAppI18nProvider`), which are for local testing only.
 
 ### Tests
 ```bash

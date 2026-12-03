@@ -372,6 +372,139 @@ async function getAnnoAppElementClient() {
   return annoAppElementClient;
 }
 
+let eventAppElementClient = null;
+let activeEventElement = null;
+
+async function getEventAppElementClient() {
+  if (eventAppElementClient) return eventAppElementClient;
+  const { initAppElement } = await import("@canva/design");
+  eventAppElementClient = initAppElement({
+    render: (data) => {
+      const blocks = Array.isArray(data?.blocks) ? data.blocks : [];
+      let topOffset = 0;
+      const nodes = [];
+      for (const block of blocks) {
+        const txt = String(block?.text || "").trim();
+        if (!txt) continue;
+        nodes.push({
+          type: "text",
+          children: [txt],
+          top: topOffset,
+          left: 0,
+          width: 720,
+          fontSize: block.bold ? 22 : 16,
+          ...(block.bold ? { fontWeight: "bold" } : {}),
+        });
+        const lineCount = Math.max(1, txt.split(/\r?\n/).length);
+        topOffset += lineCount * (block.bold ? 32 : 24) + 12;
+      }
+      return nodes.length ? nodes : [{ type: "text", children: [""], top: 0, left: 0, width: 400 }];
+    },
+  });
+  eventAppElementClient.registerOnElementChange((el) => {
+    activeEventElement = el ?? null;
+  });
+  return eventAppElementClient;
+}
+
+/**
+ * Inserts or updates event / event-list text blocks on the current Canva page.
+ * When `autoUpdate` is true, creates or updates an AppElement in place.
+ * When `autoUpdate` is false, creates native editable richtext element(s) for each block.
+ */
+export async function insertOrUpdateEventElements({
+  blocks = [],
+  autoUpdate = false,
+  kind = "event",
+  sourceId = "",
+} = {}) {
+  const cleanBlocks = (Array.isArray(blocks) ? blocks : [])
+    .map((b) => ({
+      key: String(b?.key || "text"),
+      text: String(b?.text || "").trim(),
+      bold: Boolean(b?.bold),
+    }))
+    .filter((b) => Boolean(b.text));
+
+  if (cleanBlocks.length === 0) {
+    return { status: "empty", mode: autoUpdate ? "app_element" : "richtext", blocks: [] };
+  }
+
+  if (!isRunningInCanva()) {
+    return {
+      status: "simulated",
+      mode: autoUpdate ? "app_element" : "richtext",
+      updated: Boolean(autoUpdate && activeEventElement),
+      blocks: cleanBlocks,
+    };
+  }
+
+  const [{ addElementAtPoint, addElementAtCursor, createRichtextRange, getDefaultPageDimensions }, { features }] = await Promise.all([
+    import("@canva/design"),
+    import("@canva/platform"),
+  ]);
+
+  if (autoUpdate) {
+    try {
+      const client = await getEventAppElementClient();
+      const payload = { kind, sourceId, blocks: cleanBlocks };
+      if (activeEventElement) {
+        await activeEventElement.update({ data: payload });
+        return { status: "completed", mode: "app_element", updated: true, blocks: cleanBlocks };
+      }
+      await client.addElement({ data: payload });
+      return { status: "completed", mode: "app_element", updated: false, blocks: cleanBlocks };
+    } catch {
+      // Fallback to native richtext
+    }
+  }
+
+  if (features.isSupported(addElementAtPoint)) {
+    let pageWidth = 1920;
+    let pageHeight = 1080;
+    if (typeof getDefaultPageDimensions === "function" && features.isSupported(getDefaultPageDimensions)) {
+      try {
+        const dims = await getDefaultPageDimensions();
+        if (dims && typeof dims.width === "number" && typeof dims.height === "number") {
+          pageWidth = dims.width;
+          pageHeight = dims.height;
+        }
+      } catch {
+        // keep defaults
+      }
+    }
+    const boxWidth = Math.min(pageWidth - 160, 960);
+    const left = Math.max(40, Math.round((pageWidth - boxWidth) / 2));
+    let top = Math.max(40, Math.round(pageHeight * 0.2));
+
+    for (const block of cleanBlocks) {
+      const range = createRichtextRange();
+      range.appendText(block.text, block.bold ? { fontWeight: "bold" } : undefined);
+      await addElementAtPoint({
+        type: "richtext",
+        range,
+        top,
+        left,
+        width: boxWidth,
+      });
+      const lines = Math.max(1, block.text.split(/\r?\n/).length);
+      top += lines * 36 + 24;
+    }
+    return { status: "completed", mode: "richtext", updated: false, blocks: cleanBlocks };
+  }
+
+  if (features.isSupported(addElementAtCursor)) {
+    for (const block of cleanBlocks) {
+      const range = createRichtextRange();
+      range.appendText(block.text, block.bold ? { fontWeight: "bold" } : undefined);
+      await addElementAtCursor({ type: "richtext", range });
+    }
+    return { status: "completed", mode: "richtext", updated: false, blocks: cleanBlocks };
+  }
+
+  return { status: "unsupported", mode: "richtext", updated: false, blocks: cleanBlocks };
+}
+
 /**
  * Inserts formatted liturgical text onto the current Canva page.
  * When `reference` and `body` are both present, creates two distinct elements: one for the reference,

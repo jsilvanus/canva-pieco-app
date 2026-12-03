@@ -11,6 +11,15 @@ import { getBearerToken } from "./auth.mjs";
  */
 
 /**
+ * @typedef {Object} KatrinaTenant
+ * @property {string} id
+ * @property {string} name
+ * @property {boolean} [is_default]
+ * @property {string} [auth_mode]
+ * @property {string} [public_url]
+ */
+
+/**
  * @typedef {Object} EventItem
  * @property {string} id
  * @property {string} [series_id]
@@ -26,19 +35,51 @@ import { getBearerToken } from "./auth.mjs";
  * @property {string} [link_url]
  * @property {string} [description_clean]
  * @property {SlideSnippets} [slide_snippets]
+ * @property {string} [_sourceId]
+ * @property {string} [_sourceName]
+ * @property {string} [_tenantId]
+ * @property {string} [_tenantName]
  */
 
 /**
  * Resolves base URL for Katrina Tunneli API.
  */
-export function getKatrinaBaseUrl() {
-  const url = CONFIG.katrinaUrl || "https://events.riihimaenseurakunta.fi";
-  return url.replace(/\/+$/, "");
+export function getKatrinaBaseUrl(baseUrl) {
+  const url = baseUrl || CONFIG.katrinaUrl || "https://events.riihimaenseurakunta.fi";
+  return String(url).replace(/\/+$/, "");
+}
+
+/**
+ * Fetches enabled tenants (parishes) for a Katrina Tunneli instance.
+ * Calls `GET /api/v1/tenants`.
+ * @param {string} [baseUrl]
+ * @returns {Promise<KatrinaTenant[]>}
+ */
+export async function fetchKatrinaTenants(baseUrl) {
+  const base = getKatrinaBaseUrl(baseUrl);
+  const headers = { Accept: "application/json" };
+  const token = await getBearerToken().catch(() => null);
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+
+  try {
+    const res = await fetch(`${base}/api/v1/tenants`, { headers });
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data) && data.length > 0) {
+        return data;
+      }
+    }
+  } catch {
+    // Fallback to single default tenant
+  }
+  return [{ id: "default", name: "Pääseurakunta", is_default: true }];
 }
 
 /**
  * Fetches events list from Katrina Tunneli API.
  * @param {Object} [params]
+ * @param {string} [params.baseUrl]
+ * @param {string} [params.tenantId]
  * @param {string} [params.startDate] YYYY-MM-DD
  * @param {string} [params.endDate] YYYY-MM-DD
  * @param {string} [params.category]
@@ -49,6 +90,8 @@ export function getKatrinaBaseUrl() {
  * @returns {Promise<{ total: number; items: EventItem[] }>}
  */
 export async function fetchEvents({
+  baseUrl,
+  tenantId,
   startDate,
   endDate,
   category,
@@ -57,8 +100,9 @@ export async function fetchEvents({
   page = 1,
   limit = 20,
 } = {}) {
-  const base = getKatrinaBaseUrl();
+  const base = getKatrinaBaseUrl(baseUrl);
   const searchParams = new URLSearchParams();
+  if (tenantId && tenantId !== "default") searchParams.set("tenant", tenantId);
   if (startDate) searchParams.set("start_date", startDate);
   if (endDate) searchParams.set("end_date", endDate);
   if (category && category !== "kaikki") searchParams.set("category", category);
@@ -88,11 +132,13 @@ export async function fetchEvents({
 /**
  * Fetches details for a single event.
  * @param {string} id
+ * @param {{ baseUrl?: string; tenantId?: string }} [options]
  * @returns {Promise<EventItem>}
  */
-export async function fetchEvent(id) {
-  const base = getKatrinaBaseUrl();
-  const url = `${base}/api/v1/events/${encodeURIComponent(id)}`;
+export async function fetchEvent(id, { baseUrl, tenantId } = {}) {
+  const base = getKatrinaBaseUrl(baseUrl);
+  const query = tenantId && tenantId !== "default" ? `?tenant=${encodeURIComponent(tenantId)}` : "";
+  const url = `${base}/api/v1/events/${encodeURIComponent(id)}${query}`;
   const headers = { Accept: "application/json" };
   const token = await getBearerToken();
   if (token) headers["Authorization"] = `Bearer ${token}`;
@@ -103,13 +149,15 @@ export async function fetchEvent(id) {
 }
 
 /**
- * Fetches unique categories.
- * @returns {Promise<{ categories: string[]; main_groups: any[] }>}
+ * Fetches unique categories and main groups.
+ * @param {{ baseUrl?: string; tenantId?: string }} [options]
+ * @returns {Promise<{ categories: string[]; main_groups: { id: string; name: string }[] }>}
  */
-export async function fetchCategories() {
-  const base = getKatrinaBaseUrl();
+export async function fetchCategories({ baseUrl, tenantId } = {}) {
+  const base = getKatrinaBaseUrl(baseUrl);
+  const query = tenantId && tenantId !== "default" ? `?tenant=${encodeURIComponent(tenantId)}` : "";
   try {
-    const res = await fetch(`${base}/api/v1/categories`);
+    const res = await fetch(`${base}/api/v1/categories${query}`);
     if (res.ok) return await res.json();
   } catch {}
   return {
@@ -120,12 +168,14 @@ export async function fetchCategories() {
 
 /**
  * Fetches unique venues.
+ * @param {{ baseUrl?: string; tenantId?: string }} [options]
  * @returns {Promise<{ venues: { id: string; name: string; address?: string }[] }>}
  */
-export async function fetchVenues() {
-  const base = getKatrinaBaseUrl();
+export async function fetchVenues({ baseUrl, tenantId } = {}) {
+  const base = getKatrinaBaseUrl(baseUrl);
+  const query = tenantId && tenantId !== "default" ? `?tenant=${encodeURIComponent(tenantId)}` : "";
   try {
-    const res = await fetch(`${base}/api/v1/venues`);
+    const res = await fetch(`${base}/api/v1/venues${query}`);
     if (res.ok) return await res.json();
   } catch {}
   return {

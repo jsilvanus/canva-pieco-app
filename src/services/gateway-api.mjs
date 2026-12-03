@@ -122,12 +122,20 @@ const OVERWRITE_TARGET_KEY = "canva-pieco-app.overwrite-target";
 
 let memoryOverwriteTarget = null;
 
+function isValidOverwriteTarget(target) {
+  return Boolean(
+    target &&
+      typeof target === "object" &&
+      (target.itemId || target.targetDate || target.screenId || target.collectionId),
+  );
+}
+
 export function getOverwriteTarget() {
   try {
     const raw = globalThis.localStorage?.getItem(OVERWRITE_TARGET_KEY);
     if (!raw) return memoryOverwriteTarget;
     const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === "object" && parsed.itemId ? parsed : memoryOverwriteTarget;
+    return isValidOverwriteTarget(parsed) ? parsed : memoryOverwriteTarget;
   } catch {
     return memoryOverwriteTarget;
   }
@@ -135,7 +143,7 @@ export function getOverwriteTarget() {
 
 export function setOverwriteTarget(target) {
   try {
-    if (!target || !target.itemId) {
+    if (!isValidOverwriteTarget(target)) {
       memoryOverwriteTarget = null;
       globalThis.localStorage?.removeItem(OVERWRITE_TARGET_KEY);
       return;
@@ -143,7 +151,7 @@ export function setOverwriteTarget(target) {
     memoryOverwriteTarget = target;
     globalThis.localStorage?.setItem(OVERWRITE_TARGET_KEY, JSON.stringify(target));
   } catch {
-    memoryOverwriteTarget = target && target.itemId ? target : null;
+    memoryOverwriteTarget = isValidOverwriteTarget(target) ? target : null;
   }
 }
 
@@ -169,6 +177,8 @@ export async function pushContent({
   orientation = null,
   designId = null,
   itemId = null,
+  tags = null,
+  creator = null,
   gatewayUrl = null,
 }) {
   try {
@@ -187,6 +197,8 @@ export async function pushContent({
         ...(orientation ? { orientation } : {}),
         ...(designId ? { designId } : {}),
         ...(itemId ? { itemId } : {}),
+        ...(Array.isArray(tags) && tags.length > 0 ? { tags } : {}),
+        ...(creator ? { creator } : {}),
       }),
     });
   } catch (err) {
@@ -416,6 +428,8 @@ export async function pushCanvaGraphic({
   keyer = "usk",
   slot = 7,
   useAt = null,
+  tags = null,
+  creator = null,
   gatewayUrl = null,
   baseUrl = null,
 }) {
@@ -432,6 +446,8 @@ export async function pushCanvaGraphic({
         keyer,
         slot,
         ...(useAt ? { useAt } : {}),
+        ...(Array.isArray(tags) && tags.length > 0 ? { tags } : {}),
+        ...(creator ? { creator } : {}),
       }),
     });
   } catch (err) {
@@ -503,6 +519,7 @@ function buildDevMockLibraryItems() {
       id: "canva_mock_1",
       title: "Messu 2026-11-29 (Ensimmäinen adventti)",
       kind: "canva",
+      creator: "Matti Meikäläinen",
       useAt: ["2026-11-29"],
       createdAt: "2026-11-20T10:00:00Z",
       steps: [{ step: 0, title: "Alkuvirsi" }, { step: 1, title: "Päivän rukous" }, { step: 2, title: "Saarnavirsi" }],
@@ -521,6 +538,7 @@ function buildDevMockLibraryItems() {
       id: "media_mock_2",
       title: "Keskuskirkko talvella (Taustakuva)",
       kind: "media",
+      creator: "Anna Virtanen",
       useAt: [],
       createdAt: "2026-11-15T12:00:00Z",
       steps: [{ step: 0, title: "Kuva" }],
@@ -530,6 +548,7 @@ function buildDevMockLibraryItems() {
       id: "hymn_mock_3",
       title: "Virsi 001 — Hoosianna",
       kind: "hymn",
+      creator: "Kanttori Korhonen",
       useAt: ["2026-11-29"],
       createdAt: "2026-11-01T08:00:00Z",
       steps: [{ step: 0 }, { step: 1 }],

@@ -91,6 +91,23 @@ export function listValopankkiInstances(options?: {
   signal?: AbortSignal;
 }): Promise<ValopankkiInstance[]>;
 
+export interface KatrinaSourceInstance {
+  id: string;
+  name: string;
+  url: string;
+  endpoint_url: string;
+  venue?: string;
+  source: 'configured' | 'discovered';
+  auth?: ServiceAuth;
+  metadata?: Record<string, unknown>;
+}
+
+export function listKatrinaSources(options?: {
+  discoveryUrl?: string;
+  fetch?: typeof fetch;
+  signal?: AbortSignal;
+}): Promise<KatrinaSourceInstance[]>;
+
 export function resolveExportTargetIngestUrl(target: unknown, service: unknown): string;
 export function resolveExportTargetAuth(target: unknown, service: unknown): ServiceAuth;
 

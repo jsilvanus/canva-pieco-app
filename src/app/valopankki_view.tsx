@@ -8,6 +8,7 @@ import {
   Column,
   Columns,
   FormField,
+  ImageCard,
   Rows,
   SegmentedControl,
   Select,
@@ -17,6 +18,8 @@ import {
   Title,
 } from "@canva/app-ui-kit";
 import { CONFIG } from "../config.mjs";
+import { clearOverwriteTarget, getOverwriteTarget, setOverwriteTarget } from "../services/gateway-api.mjs";
+import type { OverwriteTarget } from "../services/gateway-api.d.mts";
 import {
   getCurrentDesignId,
   getDesignTitle,
@@ -72,6 +75,8 @@ export function ValopankkiView({ notify }: Props) {
   const [loadingAssets, setLoadingAssets] = useState<boolean>(false);
   const [insertingId, setInsertingId] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<"cards" | "thumbnails">("cards");
+  const [selectedAsset, setSelectedAsset] = useState<ValopankkiAssetSummary | null>(null);
+  const [activeOverwrite, setActiveOverwriteState] = useState<OverwriteTarget | null>(() => getOverwriteTarget());
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const toggleGroup = (key: string) =>
     setCollapsedGroups((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -378,6 +383,54 @@ export function ValopankkiView({ notify }: Props) {
     }
   };
 
+  const handleToggleOverwrite = (asset: ValopankkiAssetSummary) => {
+    if (activeOverwrite?.itemId === asset.id) {
+      clearOverwriteTarget();
+      setActiveOverwriteState(null);
+      notify(intl.formatMessage({ defaultMessage: "Overwrite target cleared.", description: "Overwrite cleared notice" }), "info");
+      return;
+    }
+    const next: OverwriteTarget = {
+      itemId: asset.id,
+      title: asset.title,
+      designId: asset.canvaDesignId || asset.canva?.designId || undefined,
+      gatewayUrl: activeValopankkiUrl,
+    };
+    setOverwriteTarget(next);
+    setActiveOverwriteState(next);
+    notify(
+      intl.formatMessage(
+        { defaultMessage: "Set overwrite target: {title}", description: "Overwrite target set notice" },
+        { title: asset.title },
+      ),
+      "positive",
+    );
+  };
+
+  const handleToggleCollectionTarget = (collectionId: string, label: string) => {
+    if (activeOverwrite?.targetKind === "valopankki" && activeOverwrite?.collectionId === collectionId) {
+      clearOverwriteTarget();
+      setActiveOverwriteState(null);
+      notify(intl.formatMessage({ defaultMessage: "Collection target cleared.", description: "Collection target cleared notice" }), "info");
+      return;
+    }
+    const next: OverwriteTarget = {
+      targetKind: "valopankki",
+      collectionId,
+      title: label,
+      gatewayUrl: activeValopankkiUrl,
+    };
+    setOverwriteTarget(next);
+    setActiveOverwriteState(next);
+    notify(
+      intl.formatMessage(
+        { defaultMessage: "Targeted collection: {title}", description: "Collection target set notice" },
+        { title: label },
+      ),
+      "positive",
+    );
+  };
+
   const handleImportCanvaDesign = async (designId: string, title: string) => {
     try {
       const res = await importCanvaDesignIntoDesign({ designId, title });
@@ -446,7 +499,7 @@ export function ValopankkiView({ notify }: Props) {
         <Columns spacing="1u" alignY="center">
           <Column width="content">
             <Title size="small">
-              {intl.formatMessage({ defaultMessage: "Kirjasto", description: "Valopankki header" })}
+              {intl.formatMessage({ defaultMessage: "Library", description: "Valopankki header" })}
             </Title>
           </Column>
           <Column>
@@ -696,7 +749,7 @@ export function ValopankkiView({ notify }: Props) {
                   <TextInput
                     {...props}
                     onChange={setSearch}
-                    placeholder={intl.formatMessage({ defaultMessage: "e.g. risti, leipä, pääsiäinen...", description: "Search placeholder" })}
+                    placeholder={intl.formatMessage({ defaultMessage: "e.g. cross, bread, Easter...", description: "Search placeholder" })}
                   />
                 )}
               />
@@ -721,7 +774,7 @@ export function ValopankkiView({ notify }: Props) {
               />
             </Column>
             <Column width="content">
-              <DateFilterButton value={dateFilter} onChange={setDateFilter} showPermanents={false} />
+              <DateFilterButton value={dateFilter} onChange={setDateFilter} showPermanents={false} uploadDateOnly />
             </Column>
           </Columns>
 
@@ -785,6 +838,7 @@ export function ValopankkiView({ notify }: Props) {
             }
             const groups = Array.from(groupsMap.entries()).map(([colId, group]) => ({
               key: `assets:col:${colId}`,
+              colId,
               label: group.label,
               isPrivate: group.isPrivate,
               items: group.items,
@@ -805,15 +859,15 @@ export function ValopankkiView({ notify }: Props) {
                             gap: "8px",
                           }}
                         >
-                          {group.items.map((asset) => {
-                            const canvaDesignId = asset.canvaDesignId || asset.canva?.designId;
-                            const hasCanvaId = Boolean(canvaDesignId && /^[a-zA-Z0-9_-]{3,64}$/.test(canvaDesignId));
+                          {group.items.map((asset, idx) => {
+                            const itemNumber = (asset as { collectionNumber?: number; itemNumber?: number }).collectionNumber ?? (asset as { itemNumber?: number }).itemNumber ?? idx + 1;
+                            const isTargeted = activeOverwrite?.itemId === asset.id;
                             return (
                               <div
                                 key={asset.id}
                                 style={{
                                   borderRadius: "10px",
-                                  border: "1px solid rgba(0,0,0,0.1)",
+                                  border: isTargeted ? "2px solid #dc2626" : "1px solid rgba(0,0,0,0.1)",
                                   overflow: "hidden",
                                   backgroundColor: "#f3f4f6",
                                   padding: "6px",
@@ -823,7 +877,17 @@ export function ValopankkiView({ notify }: Props) {
                                 }}
                               >
                                 <div
+                                  role="button"
+                                  tabIndex={0}
+                                  onClick={() => setSelectedAsset(asset)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter" || e.key === " ") {
+                                      e.preventDefault();
+                                      setSelectedAsset(asset);
+                                    }
+                                  }}
                                   style={{
+                                    position: "relative",
                                     width: "100%",
                                     aspectRatio: "16 / 10",
                                     borderRadius: 6,
@@ -831,18 +895,29 @@ export function ValopankkiView({ notify }: Props) {
                                     backgroundSize: "cover",
                                     backgroundPosition: "center",
                                     backgroundColor: "#e5e7eb",
+                                    cursor: "pointer",
                                   }}
-                                />
-                                <Text size="xsmall" lineClamp={1}>
-                                  <strong>{asset.title}</strong>
-                                </Text>
-                                <Columns spacing="0.5u" alignY="center">
-                                  <Column>
-                                    <Text size="xsmall" tone="tertiary" lineClamp={1}>
-                                      {asset.format.toUpperCase()}
-                                    </Text>
-                                  </Column>
-                                  <Column width="content">
+                                >
+                                  <span
+                                    style={{
+                                      position: "absolute",
+                                      top: 4,
+                                      left: 4,
+                                      background: "rgba(17, 24, 39, 0.78)",
+                                      color: "#ffffff",
+                                      fontSize: "10px",
+                                      fontWeight: 700,
+                                      padding: "2px 5px",
+                                      borderRadius: 4,
+                                      lineHeight: 1.2,
+                                    }}
+                                  >
+                                    {intl.formatMessage({ defaultMessage: "#{num}", description: "Collection item number badge" }, { num: itemNumber })}
+                                  </span>
+                                  <div
+                                    style={{ position: "absolute", bottom: 4, right: 4, backgroundColor: "#ffffff", borderRadius: "6px" }}
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
                                     <Button
                                       variant="secondary"
                                       size="small"
@@ -852,43 +927,44 @@ export function ValopankkiView({ notify }: Props) {
                                     >
                                       {intl.formatMessage({ defaultMessage: "Add", description: "Add asset to canvas" })}
                                     </Button>
-                                  </Column>
-                                </Columns>
-                                {hasCanvaId && canvaDesignId && (
-                                  <Columns spacing="0.5u" alignY="center">
-                                    <Column>
-                                      <Button
-                                        variant="tertiary"
-                                        size="small"
-                                        stretch
-                                        onClick={() => void handleImportCanvaDesign(canvaDesignId, asset.title)}
-                                      >
-                                        {intl.formatMessage({ defaultMessage: "Import (C)", description: "Import linked Canva design" })}
-                                      </Button>
-                                    </Column>
-                                    <Column>
-                                      <Button
-                                        variant="tertiary"
-                                        size="small"
-                                        stretch
-                                        onClick={() => void handleOpenOriginalInCanva(canvaDesignId)}
-                                      >
-                                        {intl.formatMessage({ defaultMessage: "Open (C)", description: "Open original design in Canva" })}
-                                      </Button>
-                                    </Column>
-                                  </Columns>
-                                )}
+                                  </div>
+                                </div>
+                                <Text size="xsmall" lineClamp={1}>
+                                  <strong>{asset.title}</strong>
+                                </Text>
                               </div>
                             );
                           })}
                         </div>
                       )}
-                      {!isCollapsed && viewMode === "cards" && group.items.map((asset) => {
+                      {!isCollapsed && viewMode === "cards" && group.items.map((asset, idx) => {
                         const canvaDesignId = asset.canvaDesignId || asset.canva?.designId;
                         const hasCanvaId = Boolean(canvaDesignId && /^[a-zA-Z0-9_-]{3,64}$/.test(canvaDesignId));
+                        const itemNumber = (asset as { collectionNumber?: number; itemNumber?: number }).collectionNumber ?? (asset as { itemNumber?: number }).itemNumber ?? idx + 1;
+                        const isTargeted = activeOverwrite?.itemId === asset.id;
                         return (
-                          <Box key={asset.id} padding="1.5u" background="neutralSubtle">
+                          <div
+                            key={asset.id}
+                            style={{
+                              borderRadius: "10px",
+                              border: isTargeted ? "2px solid #dc2626" : "1px solid transparent",
+                              overflow: "hidden",
+                            }}
+                          >
+                          <Box padding="1.5u" background="neutralSubtle">
                             <Rows spacing="1u">
+                              <div
+                                role="button"
+                                tabIndex={0}
+                                style={{ cursor: "pointer" }}
+                                onClick={() => setSelectedAsset(asset)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter" || e.key === " ") {
+                                    e.preventDefault();
+                                    setSelectedAsset(asset);
+                                  }
+                                }}
+                              >
                               <Columns spacing="1u" alignY="center">
                                 <Column width="content">
                                   <div
@@ -910,6 +986,11 @@ export function ValopankkiView({ notify }: Props) {
                                     <Columns spacing="1u" alignY="center">
                                       <Column>
                                         <Title size="small">{asset.title}</Title>
+                                      </Column>
+                                      <Column width="content">
+                                        <Text size="xsmall" tone="tertiary">
+                                          {intl.formatMessage({ defaultMessage: "#{num}", description: "Collection item number" }, { num: itemNumber })}
+                                        </Text>
                                       </Column>
                                       <Column width="content">
                                         <Badge tone="contrast" text={asset.format.toUpperCase()} />
@@ -934,6 +1015,7 @@ export function ValopankkiView({ notify }: Props) {
                                   </Rows>
                                 </Column>
                               </Columns>
+                              </div>
                               {(asset.usageChannels ?? asset.tags ?? []).length > 0 && (
                                 <div style={{ display: "flex", flexWrap: "wrap", gap: "4px" }}>
                                   {(asset.usageChannels ?? asset.tags ?? []).map((channel) => (
@@ -943,15 +1025,29 @@ export function ValopankkiView({ notify }: Props) {
                               )}
                               <Columns spacing="1u" alignY="center">
                                 <Column>
+                                  <div style={{ backgroundColor: "#ffffff", borderRadius: "6px" }}>
+                                    <Button
+                                      variant="secondary"
+                                      size="small"
+                                      stretch
+                                      loading={insertingId === asset.id}
+                                      disabled={Boolean(insertingId)}
+                                      onClick={() => void handleInsertAsset(asset)}
+                                    >
+                                      {intl.formatMessage({ defaultMessage: "Add", description: "Add asset to canvas" })}
+                                    </Button>
+                                  </div>
+                                </Column>
+                                <Column>
                                   <Button
                                     variant="secondary"
                                     size="small"
                                     stretch
-                                    loading={insertingId === asset.id}
-                                    disabled={Boolean(insertingId)}
-                                    onClick={() => void handleInsertAsset(asset)}
+                                    onClick={() => handleToggleOverwrite(asset)}
                                   >
-                                    {intl.formatMessage({ defaultMessage: "Add", description: "Add asset to canvas" })}
+                                    {isTargeted
+                                      ? intl.formatMessage({ defaultMessage: "Cancel overwrite", description: "Cancel overwrite" })
+                                      : intl.formatMessage({ defaultMessage: "Overwrite", description: "Set asset as overwrite target" })}
                                   </Button>
                                 </Column>
                                 {hasCanvaId && canvaDesignId && (
@@ -981,6 +1077,7 @@ export function ValopankkiView({ notify }: Props) {
                               </Columns>
                             </Rows>
                           </Box>
+                          </div>
                         );
                       })}
                     </>
@@ -1000,8 +1097,22 @@ export function ValopankkiView({ notify }: Props) {
                           <Column width="content">
                             <Badge
                               tone="critical"
-                              text={intl.formatMessage({ defaultMessage: "Yksityinen", description: "Private collection badge" })}
+                              text={intl.formatMessage({ defaultMessage: "Private", description: "Private collection badge" })}
                             />
+                          </Column>
+                        )}
+                        {group.colId !== "__other__" && (
+                          <Column width="content">
+                            <Button
+                              variant="secondary"
+                              size="small"
+                              pressed={activeOverwrite?.targetKind === "valopankki" && activeOverwrite?.collectionId === group.colId}
+                              onClick={() => handleToggleCollectionTarget(group.colId, group.label)}
+                            >
+                              {activeOverwrite?.targetKind === "valopankki" && activeOverwrite?.collectionId === group.colId
+                                ? intl.formatMessage({ defaultMessage: "Targeted", description: "Collection is set as publish target" })
+                                : intl.formatMessage({ defaultMessage: "Target", description: "Set collection as publish target" })}
+                            </Button>
                           </Column>
                         )}
                       </Columns>
@@ -1207,15 +1318,15 @@ export function ValopankkiView({ notify }: Props) {
                       },
                       {
                         value: "flyer",
-                        label: intl.formatMessage({ defaultMessage: "Flyer / Juliste / Eteisaulan taulu", description: "Flyer target" }),
+                        label: intl.formatMessage({ defaultMessage: "Flyer / Poster / Lobby display", description: "Flyer target" }),
                       },
                       {
                         value: "social_media",
-                        label: intl.formatMessage({ defaultMessage: "Social media / Verkkojulkaisu", description: "Social target" }),
+                        label: intl.formatMessage({ defaultMessage: "Social media / Web publication", description: "Social target" }),
                       },
                       {
                         value: "archive",
-                        label: intl.formatMessage({ defaultMessage: "Archive / Sisäinen jakelu", description: "Archive target" }),
+                        label: intl.formatMessage({ defaultMessage: "Archive / Internal distribution", description: "Archive target" }),
                       },
                     ]}
                   />
@@ -1327,6 +1438,156 @@ export function ValopankkiView({ notify }: Props) {
             </Rows>
           )}
         </Rows>
+      )}
+
+      {selectedAsset && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={selectedAsset.title}
+          onClick={() => setSelectedAsset(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 0,
+            backgroundColor: "rgba(0, 0, 0, 0.45)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px",
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "100%",
+              maxWidth: "340px",
+              maxHeight: "90vh",
+              overflowY: "auto",
+              backgroundColor: "#FFFFFF",
+              borderRadius: "12px",
+              padding: "16px",
+              boxShadow: "0 12px 32px rgba(0, 0, 0, 0.25)",
+            }}
+          >
+            <Rows spacing="1.5u">
+              {selectedAsset.thumbnailUrl && (
+                <ImageCard
+                  thumbnailUrl={selectedAsset.thumbnailUrl}
+                  alt={selectedAsset.title}
+                  ariaLabel={selectedAsset.title}
+                  borderRadius="standard"
+                  onClick={() => {}}
+                />
+              )}
+              <Title size="small">{selectedAsset.title}</Title>
+              <Rows spacing="1u">
+                <Text size="xsmall" tone="secondary">
+                  {selectedAsset.width && selectedAsset.height
+                    ? intl.formatMessage(
+                        { defaultMessage: "Format: {format} · {width} × {height} px", description: "Asset format and dimensions in detail dialog" },
+                        { format: selectedAsset.format.toUpperCase(), width: selectedAsset.width, height: selectedAsset.height },
+                      )
+                    : intl.formatMessage(
+                        { defaultMessage: "Format: {format}", description: "Asset format in detail dialog" },
+                        { format: selectedAsset.format.toUpperCase() },
+                      )}
+                </Text>
+                {(selectedAsset as { creatorEmail?: string; creator?: string }).creatorEmail || (selectedAsset as { creator?: string }).creator ? (
+                  <Text size="xsmall" tone="secondary">
+                    {intl.formatMessage(
+                      { defaultMessage: "Creator: {creator}", description: "Asset creator in detail dialog" },
+                      { creator: (selectedAsset as { creatorEmail?: string; creator?: string }).creatorEmail || (selectedAsset as { creator?: string }).creator },
+                    )}
+                  </Text>
+                ) : null}
+                {selectedAsset.createdAt && (
+                  <Text size="xsmall" tone="secondary">
+                    {intl.formatMessage(
+                      { defaultMessage: "Uploaded: {date}", description: "Asset upload date in detail dialog" },
+                      { date: String(selectedAsset.createdAt).replace("T", " ").slice(0, 16) },
+                    )}
+                  </Text>
+                )}
+              </Rows>
+              {(selectedAsset.tags ?? selectedAsset.usageChannels ?? []).length > 0 && (
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "4px" }}>
+                  {(selectedAsset.tags ?? selectedAsset.usageChannels ?? []).map((tag) => (
+                    <Badge key={tag} tone="info" text={tag} />
+                  ))}
+                </div>
+              )}
+              {(() => {
+                const detailDesignId = selectedAsset.canvaDesignId || selectedAsset.canva?.designId;
+                const hasDetailCanvaId = Boolean(detailDesignId && /^[a-zA-Z0-9_-]{3,64}$/.test(detailDesignId));
+                if (!hasDetailCanvaId || !detailDesignId) return null;
+                return (
+                  <Rows spacing="0.5u">
+                    <Text size="xsmall" tone="secondary">
+                      {intl.formatMessage({
+                        defaultMessage: "This asset was created from Canva Design.",
+                        description: "Canva Design origin note in asset detail dialog",
+                      })}
+                    </Text>
+                    <Columns spacing="1u">
+                      <Column>
+                        <Button
+                          variant="secondary"
+                          size="small"
+                          stretch
+                          onClick={() => void handleImportCanvaDesign(detailDesignId, selectedAsset.title)}
+                        >
+                          {intl.formatMessage({ defaultMessage: "Import Canva Design", description: "Import linked Canva design in detail dialog" })}
+                        </Button>
+                      </Column>
+                      <Column>
+                        <Button
+                          variant="secondary"
+                          size="small"
+                          stretch
+                          onClick={() => void handleOpenOriginalInCanva(detailDesignId)}
+                        >
+                          {intl.formatMessage({ defaultMessage: "Open Canva Design", description: "Open original Canva design in detail dialog" })}
+                        </Button>
+                      </Column>
+                    </Columns>
+                  </Rows>
+                );
+              })()}
+              <Columns spacing="1u">
+                <Column>
+                  <Button
+                    variant="primary"
+                    size="medium"
+                    stretch
+                    loading={insertingId === selectedAsset.id}
+                    disabled={Boolean(insertingId)}
+                    onClick={() => void handleInsertAsset(selectedAsset)}
+                  >
+                    {intl.formatMessage({ defaultMessage: "Add", description: "Add asset to canvas" })}
+                  </Button>
+                </Column>
+                <Column>
+                  <Button
+                    variant="secondary"
+                    size="medium"
+                    stretch
+                    onClick={() => handleToggleOverwrite(selectedAsset)}
+                  >
+                    {activeOverwrite?.itemId === selectedAsset.id
+                      ? intl.formatMessage({ defaultMessage: "Cancel overwrite", description: "Cancel overwrite" })
+                      : intl.formatMessage({ defaultMessage: "Overwrite", description: "Set asset as overwrite target" })}
+                  </Button>
+                </Column>
+                <Column width="content">
+                  <Button variant="tertiary" size="medium" onClick={() => setSelectedAsset(null)}>
+                    {intl.formatMessage({ defaultMessage: "Close", description: "Close asset detail dialog" })}
+                  </Button>
+                </Column>
+              </Columns>
+            </Rows>
+          </div>
+        </div>
       )}
     </Rows>
   );

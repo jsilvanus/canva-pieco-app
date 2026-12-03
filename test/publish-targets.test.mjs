@@ -81,16 +81,16 @@ test("signage: disabled without signageUrl, enabled with it; other targets uncha
   assert.equal(getTargets(url).find((t) => t.id === "signage").enabled, true);
   assert.equal(getTargets().filter((t) => t.enabled).length, 3);
   assert.deepEqual(
-    validatePublishSettings({ targetId: "valopankki-library", name: "Joulujuliste", valopankki: { designerName: "Kati" } }),
+    validatePublishSettings({ targetId: "valopankki-library", name: "Joulujuliste", valopankki: { collectionId: "col-private-drafts" } }),
     { validityState: "valid", errors: [] },
   );
   assert.deepEqual(
     validatePublishSettings({
       targetId: "valopankki-library",
       name: "Joulujuliste",
-      valopankki: { designerName: "Kati", usesPhotos: true },
+      valopankki: { collectionId: "" },
     }).errors,
-    ["photographerName"],
+    ["collectionId"],
   );
   assert.equal(targetById("piprogram").transparent, undefined);
   assert.equal(targetById("pigraphics-stream").transparent, true);

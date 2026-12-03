@@ -15,8 +15,8 @@ export default defineConfig({
     lib: {
       entry: "src/canva-entry.mjs",
       formats: ["iife"],
-      name: "CanvaPiecoApp",
-      fileName: () => "canva-pieco-app.js",
+      name: "SimpleCanvaUtility",
+      fileName: () => "simple-canva-utility.js",
     },
     rollupOptions: { output: { inlineDynamicImports: true } },
   },

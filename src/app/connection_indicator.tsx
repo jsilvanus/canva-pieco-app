@@ -224,7 +224,7 @@ export function ConnectionIndicator({
                   : intl.formatMessage({ defaultMessage: "Not signed in", description: "Shown in connector tooltip when signed out" })}
               </span>
               <span style={{ fontWeight: 500, fontSize: "11px", color: "#9ca3af" }}>
-                {intl.formatMessage({ defaultMessage: "v{version}", description: "Build version in connector tooltip" }, { version: buildVersion })}
+                {intl.formatMessage({ defaultMessage: "Build v{version}", description: "Build version in connector tooltip" }, { version: buildVersion })}
               </span>
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useIntl } from "react-intl";
-import { Alert, Box, FormField, Grid, ImageCard, NumberInput, Placeholder, Rows, Text } from "@canva/app-ui-kit";
+import { Alert, Badge, Box, Column, Columns, FormField, Grid, ImageCard, NumberInput, Placeholder, Rows, Text } from "@canva/app-ui-kit";
 import type { OutputType, Preview, PreviewMedia, RenderPreviewUiRequest } from "@canva/intents/content";
 import { CONFIG } from "../../config.mjs";
 import { loadAccount, signIn, signOut } from "../../services/auth.mjs";
@@ -43,10 +43,10 @@ export function PreviewUi({ invocationContext, registerOnPreviewChange }: Render
   const [account, setAccount] = useState<Account>({ state: "off", name: "", rights: [], canWrite: true, canOperate: true });
   const [signingIn, setSigningIn] = useState(false);
   const [connections, setConnections] = useState<ConnectionItem[]>([
-    { key: "pi", symbol: "🖥", label: "Pi Library", count: 0, connected: false },
-    { key: "screens", symbol: "📺", label: "Info screens (Sissi)", count: 0, connected: false },
-    { key: "views", symbol: "🌐", label: "Web views (Sissi)", count: 0, connected: false },
-    { key: "print", symbol: "🖨", label: "Print service (SiPSi)", count: 0, connected: false },
+    { key: "pi", symbol: "🖥", label: intl.formatMessage({ defaultMessage: "Pi Library", description: "Connection label for Pi Library" }), count: 0, connected: false },
+    { key: "screens", symbol: "📺", label: intl.formatMessage({ defaultMessage: "Info screens (Sissi)", description: "Connection label for Sissi info screens" }), count: 0, connected: false },
+    { key: "views", symbol: "🌐", label: intl.formatMessage({ defaultMessage: "Web views (Sissi)", description: "Connection label for Sissi web views" }), count: 0, connected: false },
+    { key: "print", symbol: "🖨", label: intl.formatMessage({ defaultMessage: "Print service (SiPSi)", description: "Connection label for SiPSi print service" }), count: 0, connected: false },
   ]);
 
   useEffect(() => {
@@ -65,6 +65,7 @@ export function PreviewUi({ invocationContext, registerOnPreviewChange }: Render
   const isSignage = isSignageTarget(target);
   const isPrint = target?.kind === "print" || target?.category === "print";
   const isView = target?.kind === "signage-view";
+  const isValopankki = target?.kind === "valopankki";
 
   useEffect(() => {
     if (!isSignage) return;
@@ -96,7 +97,7 @@ export function PreviewUi({ invocationContext, registerOnPreviewChange }: Render
 
   const signageWarnings = isSignage ? computeSignageWarnings(previews, selectedScreen) : null;
   const nonSignageMismatch =
-    !isSignage && !isPrint && target && !target.autoSize
+    !isSignage && !isPrint && !isValopankki && target && !target.autoSize
       ? sized.filter((p) => Math.abs(p.widthPx * target.height - p.heightPx * target.width) > 0.01 * p.heightPx * target.width)
       : [];
 
@@ -104,14 +105,33 @@ export function PreviewUi({ invocationContext, registerOnPreviewChange }: Render
     ? { widthPx: nonSignageMismatch[0].widthPx, heightPx: nonSignageMismatch[0].heightPx, targetWidth: target.width, targetHeight: target.height }
     : null);
 
-  const columns =
-    isSignage && selectedScreen
+  const columns = isPrint
+    ? previews.length <= 1
+      ? 1
+      : 2
+    : isSignage && selectedScreen
       ? screenTargetDimensions(selectedScreen).orientation === "vertical"
         ? 3
         : 2
       : target?.orientation === "vertical"
         ? 3
         : 2;
+
+  const isFoldedLeaflet = Boolean(settings.print?.folded || settings.print?.sides === "two-sided-short-edge");
+  const printFormatLabel = isFoldedLeaflet
+    ? intl.formatMessage({
+        defaultMessage: "Folded A5 leaflet (double-sided A4, flip on short edge)",
+        description: "Print format label in preview for folded leaflet",
+      })
+    : settings.print?.sides === "two-sided-long-edge"
+      ? intl.formatMessage({
+          defaultMessage: "Double-sided A4 (flip on long edge)",
+          description: "Print format label in preview for long-edge double-sided A4",
+        })
+      : intl.formatMessage({
+          defaultMessage: "Single-sided A4",
+          description: "Print format label in preview for single-sided A4",
+        });
 
   const handlePageSecondsChange = (pageNumber: number, rawValue: number | undefined) => {
     const val = rawValue === undefined || Number.isNaN(rawValue) ? undefined : Math.trunc(rawValue);
@@ -125,6 +145,35 @@ export function PreviewUi({ invocationContext, registerOnPreviewChange }: Render
       <Rows spacing="2u">
         {target && <TargetSummary target={target} screen={selectedScreen} />}
         {settings.name && <Text variant="bold">{settings.name}</Text>}
+        {isPrint && (
+          <Rows spacing="1u">
+            <Columns spacing="1u" alignY="center">
+              <Column width="content">
+                <Badge tone={isFoldedLeaflet ? "info" : "contrast"} text={printFormatLabel} />
+              </Column>
+              {previews.length > 0 && (
+                <Column>
+                  <Text size="small" tone="secondary">
+                    {intl.formatMessage(
+                      {
+                        defaultMessage: "{count, plural, one {# A4 page} other {# A4 pages}}",
+                        description: "A4 page count shown in SiPSi print preview",
+                      },
+                      { count: previews.length },
+                    )}
+                  </Text>
+                </Column>
+              )}
+            </Columns>
+            {settings.print?.tags && settings.print.tags.length > 0 && (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "4px" }}>
+                {settings.print.tags.map((tag) => (
+                  <Badge key={tag} tone="info" text={tag} />
+                ))}
+              </div>
+            )}
+          </Rows>
+        )}
         {mismatch && (
           <Alert tone="warn">
             {intl.formatMessage(

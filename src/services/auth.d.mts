@@ -2,7 +2,7 @@
 export const SIGN_IN_SCOPES: readonly string[];
 export const SIGN_IN_QUERY_PARAMS: Readonly<Record<string, string>>;
 export type AccountState = "off" | "signed-out" | "signed-in" | "no-access" | "unknown";
-export type Account = { state: AccountState; name: string; rights: string[]; canWrite: boolean; canOperate: boolean };
+export type Account = { state: AccountState; name: string; email?: string; rights: string[]; canWrite: boolean; canOperate: boolean };
 export function setOauthClient(client: unknown): void;
 export function resetOauthClient(): void;
 export function setAuthFetchImpl(fn: typeof fetch): void;
